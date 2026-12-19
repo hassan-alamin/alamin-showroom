@@ -11,7 +11,7 @@
 const fs = require("fs");
 const path = require("path");
 const config = require("./config");
-const { hashPassword } = require("./lib/auth");
+const { hashPassword, verifyPassword } = require("./lib/auth");
 
 const SCHEMA = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
 
@@ -31,21 +31,34 @@ function createDb(exec) {
   async function init() {
     await q(SCHEMA);
 
-    /* ---------- حساب الأدمن: من متغيرات البيئة ---------- */
+    /* ---------- حساب الأدمن: من متغيرات البيئة ----------
+       On a serverless host two cold instances can boot at the same moment, so
+       the insert is ON CONFLICT: one wins, the other does nothing. The password
+       is only re-hashed and written when it actually changed. */
     const username = config.admin.username;
-    const passwordHash = hashPassword(config.admin.password);
-    const existing = await get("SELECT id FROM admins WHERE username = $1", [username]);
-    if (!existing) {
-      await q("INSERT INTO admins (username, password_hash) VALUES ($1, $2)", [username, passwordHash]);
-      console.log("[db] تم إنشاء حساب الأدمن:", username);
-    } else {
-      await q("UPDATE admins SET password_hash = $2 WHERE username = $1", [username, passwordHash]);
+    let admin = await get("SELECT id, password_hash FROM admins WHERE username = $1", [username]);
+    if (!admin) {
+      await q(
+        "INSERT INTO admins (username, password_hash) VALUES ($1, $2) ON CONFLICT (username) DO NOTHING",
+        [username, hashPassword(config.admin.password)]
+      );
+      admin = await get("SELECT id, password_hash FROM admins WHERE username = $1", [username]);
+      if (admin) console.log("[db] تم إنشاء حساب الأدمن:", username);
+    }
+    if (admin && !verifyPassword(config.admin.password, admin.password_hash)) {
+      await q("UPDATE admins SET password_hash = $2 WHERE username = $1",
+        [username, hashPassword(config.admin.password)]);
       console.log("[db] تم ضبط كلمة سر الأدمن من متغيرات البيئة:", username);
     }
 
-    /* ---------- أول تشغيل: 3 منتجات تجريبية ---------- */
+    /* ---------- أول تشغيل: 3 منتجات تجريبية ----------
+       app_meta is the one-time marker: the INSERT below is atomic, so exactly
+       one boot in the whole life of the database gets the row back and seeds. */
+    const claimed = await get(
+      "INSERT INTO app_meta (key) VALUES ('demo_seed') ON CONFLICT (key) DO NOTHING RETURNING key"
+    );
     const row = await get("SELECT count(*)::int AS c FROM products");
-    if (row && row.c === 0) {
+    if (claimed && row && row.c === 0) {
       const seed = [
         { name: "تلاجة 14 قدم نوفروست بابين", category: "fridges", brand: "توشيبا",
           price: 18900, old_price: 22500, condition: "فرز أول", image: "/img/fridge-14.svg",
@@ -85,14 +98,22 @@ function createPgDb(connectionString = process.env.DATABASE_URL) {
   // numeric(12,2) → number (otherwise prices arrive as strings and comparisons break)
   types.setTypeParser(1700, (v) => (v === null ? null : Number(v)));
 
+  // Vercel: one connection per instance, closed when the instance goes idle.
+  // Every extra pooled connection would hold a Supabase pooler slot for as long
+  // as the instance stays warm, and Vercel can run many instances at once.
+  const serverless = !!process.env.VERCEL;
+
   const pool = new Pool({
     connectionString,
     // Supabase requires TLS on every connection. The shared pooler's chain
     // isn't in Node's trust store, so verify encryption without pinning the CA.
     ssl: process.env.PGSSLMODE === "disable" ? false : { rejectUnauthorized: false },
-    max: Number(process.env.PG_POOL_MAX || 3),
-    idleTimeoutMillis: 10_000,
-    connectionTimeoutMillis: 15_000
+    max: Number(process.env.PG_POOL_MAX || (serverless ? 1 : 3)),
+    idleTimeoutMillis: serverless ? 5_000 : 10_000,
+    connectionTimeoutMillis: 15_000,
+    // Lets a serverless instance freeze/exit cleanly between requests.
+    allowExitOnIdle: true,
+    application_name: "alamin-showroom"
   });
   pool.on("error", (err) => console.error("[db] اتصال اتقطع:", err.message));
 

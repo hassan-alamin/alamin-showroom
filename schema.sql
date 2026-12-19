@@ -30,3 +30,11 @@ CREATE TABLE IF NOT EXISTS products (
 
 CREATE INDEX IF NOT EXISTS products_visible_created_idx ON products (visible, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS products_category_idx        ON products (category);
+
+-- One-time markers ("the demo products were already seeded", later: migrations).
+-- The unique key is what makes a first boot safe when two serverless instances
+-- start at the same moment.
+CREATE TABLE IF NOT EXISTS app_meta (
+  key        text PRIMARY KEY,
+  created_at timestamptz NOT NULL DEFAULT now()
+);

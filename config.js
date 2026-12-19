@@ -7,11 +7,15 @@
 
 const isProd = process.env.NODE_ENV === "production";
 
+// Vercel sets VERCEL=1 inside a serverless function. A few defaults change
+// there (upload cap, pool size) because the platform owns the machine.
+const isServerless = !!process.env.VERCEL;
+
 // كلمة سر الأدمن: لازم تتحدد في الإنتاج، وفي التطوير فيه قيمة مبدئية.
 const adminPassword = process.env.ADMIN_PASSWORD || (isProd ? "" : "Alamin@2026");
 if (isProd && !adminPassword) {
   throw new Error(
-    "ADMIN_PASSWORD مش موجود. حطه في Environment variables على Render قبل التشغيل."
+    "ADMIN_PASSWORD مش موجود. حطه في Environment variables على Render أو Vercel قبل التشغيل."
   );
 }
 if (isProd && adminPassword.length < 8) {
@@ -22,7 +26,7 @@ if (isProd && adminPassword.length < 8) {
 const sessionSecret = process.env.SESSION_SECRET || (isProd ? "" : "alamin-dev-secret-change-me");
 if (isProd && !sessionSecret) {
   throw new Error(
-    "SESSION_SECRET مش موجود. حطه في Environment variables على Render (أي نص عشوائي طويل)."
+    "SESSION_SECRET مش موجود. حطه في Environment variables على Render أو Vercel (أي نص عشوائي طويل)."
   );
 }
 
@@ -30,6 +34,7 @@ module.exports = {
   // ---------- السيرفر ----------
   port: process.env.PORT || 3000,
   isProd,
+  isServerless,
 
   // ---------- بيانات المعرض ----------
   site: {
@@ -100,7 +105,7 @@ module.exports = {
   admin: {
     username: process.env.ADMIN_USER || "admin",
     // كلمة السر بتتقرا من البيئة وبتتكتب في قاعدة البيانات مع كل تشغيل.
-    // تغييرها = عدّل ADMIN_PASSWORD على Render واعمل Restart.
+    // تغييرها = عدّل ADMIN_PASSWORD في البيئة واعمل Restart/Redeploy.
     password: adminPassword
   },
 
@@ -114,7 +119,10 @@ module.exports = {
   // ---------- الصور ----------
   uploads: {
     dir: "public/uploads",        // للتطوير المحلي بس
-    maxSizeMB: 6,
+    // Vercel بيقطع أي request جسمه أكبر من 4.5 ميجا قبل ما يوصل للفنكشن،
+    // فالسقف هناك 4 ميجا. على Render (سيرفر عادي) 6 ميجا زي الأول.
+    // تقدر تغيّرها بـ UPLOAD_MAX_MB لو احتجت.
+    maxSizeMB: Number(process.env.UPLOAD_MAX_MB) || (isServerless ? 4 : 6),
     allowed: ["image/jpeg", "image/png", "image/webp"]
   },
 

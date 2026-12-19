@@ -1,0 +1,10 @@
+# Vercel: what not to upload. node_modules is ignored automatically.
+test/
+.git/
+.env
+.env.*
+public/uploads/
+DEPLOY-RUNBOOK.md
+DEPLOY-VERCEL.md
+render.yaml
+*.log
