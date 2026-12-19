@@ -1,0 +1,296 @@
+/* ============================================================================
+   التطبيق — المتجر + لوحة التحكم
+   ----------------------------------------------------------------------------
+   Same routes and same behaviour as the original SQLite build. What changed:
+
+   • data comes from Postgres (db.js) and every query is awaited
+   • product images go to Supabase Storage through lib/storage.js
+   • the admin session lives in a signed cookie, so a restart doesn't log out
+   ========================================================================== */
+const path = require("path");
+const express = require("express");
+const session = require("cookie-session");
+const multer = require("multer");
+
+const config = require("./config");
+const { verifyPassword, requireAdmin } = require("./lib/auth");
+const pages = require("./views/pages");
+const { normalizeProduct } = require("./db");
+
+/* async route handlers: pass rejections to the error middleware */
+const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+/* /product/abc and /admin/products/abc/edit used to be a 404; keep it that way */
+const idOf = (raw) => {
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : null;
+};
+
+function createApp({ db, storage }) {
+  const app = express();
+  app.set("trust proxy", 1);
+  app.use(express.urlencoded({ extended: true }));
+  app.use(express.static(path.join(__dirname, "public"), { maxAge: "1h" }));
+
+  app.use(session({
+    name: "alamin.sid",
+    keys: [config.session.secret],
+    maxAge: config.session.maxAgeHours * 3600 * 1000,
+    httpOnly: true,
+    sameSite: "lax",
+    secure: config.session.secure
+  }));
+
+  /* ---------------- uploads (in memory → storage driver) ---------------- */
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: config.uploads.maxSizeMB * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+      if (config.uploads.allowed.includes(file.mimetype)) return cb(null, true);
+      cb(new Error("نوع الصورة مش مدعوم. ارفع JPG أو PNG أو WEBP."));
+    }
+  });
+
+  const uploadOne = (req, res) =>
+    new Promise((resolve, reject) => {
+      upload.single("image")(req, res, (err) => (err ? reject(err) : resolve()));
+    });
+
+  /* ---------------- data helpers ---------------- */
+  const CAT_IDS = config.categories.map((c) => c.id);
+
+  async function listVisible({ cat = "", q = "", brand = "", min = "", max = "", sort = "", limit = 0 } = {}) {
+    const where = ["visible = true"];
+    const params = [];
+    const add = (value, sql) => { params.push(value); where.push(sql(params.length)); };
+
+    if (cat && CAT_IDS.includes(cat)) add(cat, (i) => `category = $${i}`);
+    if (q) add(`%${q}%`, (i) => `(name ILIKE $${i} OR brand ILIKE $${i})`);
+    if (brand) add(brand, (i) => `brand = $${i}`);
+    if (min !== "" && Number.isFinite(Number(min))) add(Number(min), (i) => `price >= $${i}`);
+    if (max !== "" && Number.isFinite(Number(max))) add(Number(max), (i) => `price <= $${i}`);
+
+    let order = "ORDER BY created_at DESC, id DESC";
+    if (sort === "asc") order = "ORDER BY price ASC";
+    else if (sort === "desc") order = "ORDER BY price DESC";
+
+    let sql = `SELECT * FROM products WHERE ${where.join(" AND ")} ${order}`;
+    if (limit) sql += ` LIMIT ${Number(limit)}`;
+    return (await db.all(sql, params)).map(normalizeProduct);
+  }
+
+  const brandsList = async () =>
+    (await db.all("SELECT DISTINCT brand FROM products WHERE visible = true AND brand <> '' ORDER BY brand"))
+      .map((r) => r.brand);
+
+  const getProduct = async (id) =>
+    id ? normalizeProduct(await db.get("SELECT * FROM products WHERE id = $1", [id])) : null;
+
+  /* ---------------- storefront ---------------- */
+  app.get("/", ah(async (req, res) => {
+    res.send(pages.home(await listVisible({ limit: 8 })));
+  }));
+
+  app.get("/products", ah(async (req, res) => {
+    const cat = String(req.query.cat || "");
+    const q = String(req.query.q || "").slice(0, 60);
+    const brand = String(req.query.brand || "");
+    const min = String(req.query.min || "");
+    const max = String(req.query.max || "");
+    const sort = String(req.query.sort || "");
+    const view = req.query.view === "list" ? "list" : "";
+    const products = await listVisible({ cat, q, brand, min, max, sort });
+    res.send(pages.listing(products, { cat, q, brand, min, max, sort, view, brands: await brandsList() }));
+  }));
+
+  app.get("/about", (req, res) => res.send(pages.about()));
+  app.get("/faq", (req, res) => res.send(pages.faq()));
+  app.get("/contact", (req, res) => res.send(pages.contact()));
+  app.get("/returns", (req, res) => res.send(pages.returnsPage()));
+
+  app.get("/product/:id", ah(async (req, res) => {
+    const p = await getProduct(idOf(req.params.id));
+    if (!p || !p.visible) return res.status(404).send(pages.notFound());
+    const related = (await db.all(
+      "SELECT * FROM products WHERE visible = true AND category = $1 AND id <> $2 ORDER BY created_at DESC LIMIT 4",
+      [p.category, p.id]
+    )).map(normalizeProduct);
+    res.send(pages.product(p, related));
+  }));
+
+  app.get("/cart", (req, res) => res.send(pages.cart()));
+
+  /* Render pings this; it must not depend on the database. */
+  app.get("/healthz", (req, res) => res.type("text/plain").send("ok"));
+
+  /* ---------------- admin auth ---------------- */
+  const attempts = new Map();
+  function tooManyAttempts(ip) {
+    const rec = attempts.get(ip);
+    if (!rec) return false;
+    if (Date.now() - rec.first > 15 * 60 * 1000) { attempts.delete(ip); return false; }
+    return rec.count >= 8;
+  }
+  function noteAttempt(ip) {
+    const rec = attempts.get(ip) || { first: Date.now(), count: 0 };
+    rec.count += 1;
+    attempts.set(ip, rec);
+  }
+
+  app.get("/admin/login", (req, res) => {
+    if (req.session && req.session.adminId) return res.redirect("/admin");
+    res.send(pages.adminLogin({}));
+  });
+
+  app.post("/admin/login", ah(async (req, res) => {
+    const ip = req.ip || "unknown";
+    if (tooManyAttempts(ip)) {
+      return res.status(429).send(pages.adminLogin({ error: "محاولات كتير. جرّب تاني بعد ربع ساعة.", username: req.body.username }));
+    }
+    const username = String(req.body.username || "").trim();
+    const password = String(req.body.password || "");
+    const admin = await db.get("SELECT * FROM admins WHERE username = $1", [username]);
+    if (!admin || !verifyPassword(password, admin.password_hash)) {
+      noteAttempt(ip);
+      return res.status(401).send(pages.adminLogin({ error: "اسم المستخدم أو كلمة السر غلط.", username }));
+    }
+    attempts.delete(ip);
+    req.session.adminId = admin.id;
+    req.session.username = admin.username;
+    res.redirect("/admin");
+  }));
+
+  app.post("/admin/logout", (req, res) => {
+    req.session = null;
+    res.redirect("/admin/login");
+  });
+
+  /* ---------------- admin: products ---------------- */
+  app.get("/admin", requireAdmin, ah(async (req, res) => {
+    const products = (await db.all("SELECT * FROM products ORDER BY created_at DESC, id DESC")).map(normalizeProduct);
+    res.send(pages.adminProducts(products, req.query.ok ? String(req.query.ok) : ""));
+  }));
+
+  app.get("/admin/products/new", requireAdmin, (req, res) => {
+    res.send(pages.adminForm({ isNew: true }));
+  });
+
+  function readProductForm(req) {
+    const errors = [];
+    const name = String(req.body.name || "").trim();
+    const category = String(req.body.category || "");
+    const brand = String(req.body.brand || "").trim().slice(0, 60);
+    const price = Number(req.body.price);
+    const oldPriceRaw = String(req.body.old_price || "").trim();
+    const oldPrice = oldPriceRaw === "" ? null : Number(oldPriceRaw);
+    const condition = String(req.body.condition || "");
+    const description = String(req.body.description || "").trim().slice(0, 1200);
+    const specs = String(req.body.specs || "").trim().slice(0, 1200);
+
+    if (name.length < 2) errors.push("اسم المنتج مطلوب.");
+    if (!CAT_IDS.includes(category)) errors.push("اختار قسم صحيح.");
+    if (!Number.isFinite(price) || price <= 0) errors.push("السعر لازم يكون رقم أكبر من صفر.");
+    if (oldPrice !== null && (!Number.isFinite(oldPrice) || oldPrice < 0)) errors.push("السعر قبل الخصم غلط.");
+    if (!config.conditions.includes(condition)) errors.push("اختار حالة المنتج.");
+
+    return { errors, data: { name, category, brand, price, old_price: oldPrice, condition, description, specs } };
+  }
+
+  app.post("/admin/products", requireAdmin, ah(async (req, res) => {
+    try {
+      await uploadOne(req, res);
+    } catch (err) {
+      return res.status(400).send(pages.adminForm({
+        isNew: true,
+        error: err.message,
+        product: { ...req.body, price: req.body.price, old_price: req.body.old_price, visible: 1 }
+      }));
+    }
+
+    const { errors, data } = readProductForm(req);
+    if (!req.file) errors.push("لازم ترفع صورة للمنتج.");
+    if (errors.length) {
+      return res.status(400).send(pages.adminForm({
+        isNew: true, error: errors.join(" "),
+        product: { ...req.body, visible: 1 }
+      }));
+    }
+
+    const image = await storage.save(req.file);
+    await db.get(
+      `INSERT INTO products (name, category, brand, price, old_price, condition, description, specs, image, visible)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      [data.name, data.category, data.brand, data.price, data.old_price, data.condition,
+       data.description, data.specs, image, !!req.body.visible]
+    );
+    res.redirect("/admin?ok=" + encodeURIComponent("تمت إضافة المنتج"));
+  }));
+
+  app.get("/admin/products/:id/edit", requireAdmin, ah(async (req, res) => {
+    const p = await getProduct(idOf(req.params.id));
+    if (!p) return res.status(404).send(pages.notFound());
+    res.send(pages.adminForm({ product: p, isNew: false }));
+  }));
+
+  app.post("/admin/products/:id", requireAdmin, ah(async (req, res) => {
+    const id = idOf(req.params.id);
+    const current = await getProduct(id);
+    if (!current) return res.status(404).send(pages.notFound());
+
+    try {
+      await uploadOne(req, res);
+    } catch (err) {
+      return res.status(400).send(pages.adminForm({ product: current, isNew: false, error: err.message }));
+    }
+
+    const { errors, data } = readProductForm(req);
+    if (errors.length) {
+      return res.status(400).send(pages.adminForm({
+        product: { ...current, ...req.body }, isNew: false, error: errors.join(" ")
+      }));
+    }
+
+    let image = current.image;
+    if (req.file) {
+      image = await storage.save(req.file);
+      await storage.remove(current.image);
+    } else if (req.body.remove_image) {
+      await storage.remove(current.image);
+      image = "";
+    }
+
+    await db.q(
+      `UPDATE products SET name=$1, category=$2, brand=$3, price=$4, old_price=$5, condition=$6,
+         description=$7, specs=$8, image=$9, visible=$10, updated_at=now() WHERE id=$11`,
+      [data.name, data.category, data.brand, data.price, data.old_price, data.condition,
+       data.description, data.specs, image, !!req.body.visible, id]
+    );
+    res.redirect("/admin?ok=" + encodeURIComponent("تم حفظ التعديلات"));
+  }));
+
+  app.post("/admin/products/:id/toggle", requireAdmin, ah(async (req, res) => {
+    const id = idOf(req.params.id);
+    if (id) await db.q("UPDATE products SET visible = NOT visible WHERE id = $1", [id]);
+    res.redirect("/admin");
+  }));
+
+  app.post("/admin/products/:id/delete", requireAdmin, ah(async (req, res) => {
+    const p = await getProduct(idOf(req.params.id));
+    if (p) {
+      await storage.remove(p.image);
+      await db.q("DELETE FROM products WHERE id = $1", [p.id]);
+    }
+    res.redirect("/admin?ok=" + encodeURIComponent("تم حذف المنتج"));
+  }));
+
+  /* ---------------- errors ---------------- */
+  app.use((req, res) => res.status(404).send(pages.notFound()));
+  app.use((err, req, res, next) => {
+    console.error(err);
+    res.status(500).send(pages.notFound());
+  });
+
+  return app;
+}
+
+module.exports = createApp;

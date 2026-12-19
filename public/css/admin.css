@@ -1,0 +1,70 @@
+/* ============ لوحة التحكم ============ */
+.admin-body{background:#f4f3ef}
+.admin-bar{background:#111111;color:#fff;position:sticky;top:0;z-index:30;box-shadow:0 1px 0 rgba(0,0,0,.15)}
+.admin-bar-in{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-block:10px;flex-wrap:wrap}
+.admin-brand{display:flex;align-items:center;gap:10px;min-width:0}
+.admin-brand .logo-mark{width:38px;height:38px}
+.admin-brand b{display:block;font-size:14px;font-weight:900;line-height:1.3}
+.admin-brand small{display:block;font-size:11px;color:#a8a29a}
+.admin-nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px}
+.admin-nav a,.admin-nav button{
+  display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:9px;
+  color:#ded9cc;font-weight:700;background:rgba(255,255,255,.06);
+}
+.admin-nav a:hover,.admin-nav button:hover{background:rgba(255,255,255,.14);color:#fff}
+.admin-nav a.is-active{background:#fff;color:#111111}
+.admin-nav a.admin-add{background:#d4af37;color:#3a2606}
+.admin-nav a.admin-add:hover{background:#9c7c22;color:#fff}
+.admin-nav svg{width:15px;height:15px}
+.admin-main{padding-block:18px 40px}
+.admin-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.admin-head h1{font-size:20px;font-weight:900}
+.admin-head p{font-size:12.5px;color:#63726d}
+.back-link{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:#63726d;font-weight:700;margin-bottom:4px}
+.back-link svg{width:14px;height:14px}
+.alert{border-radius:12px;padding:11px 14px;font-size:13px;font-weight:700;margin-bottom:12px;border:1px solid}
+.alert-ok{background:#e8f5ee;border-color:#bfe3cf;color:#186a4a}
+.alert-error{background:#fdecea;border-color:#f5c2bd;color:#a4342a}
+.alist{display:grid;gap:8px}
+.arow{
+  display:grid;grid-template-columns:52px 1fr auto;gap:10px;align-items:center;
+  background:#fff;border:1px solid #e6e3da;border-radius:14px;padding:9px 11px;
+}
+.arow img{width:52px;height:52px;border-radius:9px;object-fit:cover;background:#eef1ee;grid-row:span 2}
+.arow-main{min-width:0}
+.arow-main b{display:block;font-size:13px;font-weight:800;line-height:1.5}
+.arow-main span{font-size:11px;color:#63726d}
+.arow-price{font-size:13px;font-weight:900;color:#111111;white-space:nowrap}
+.arow-actions{display:flex;gap:4px;justify-self:end}
+.pill{border-radius:999px;padding:4px 10px;font-size:11px;font-weight:800;border:1px solid transparent}
+.pill-on{background:#e8f5ee;color:#186a4a;border-color:#bfe3cf}
+.pill-off{background:#f0efea;color:#7a7f7b;border-color:#e0ded4}
+.icon-link{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;background:#f4f3ef;color:#111111;border:1px solid #e6e3da}
+.icon-link svg{width:16px;height:16px}
+.icon-link:hover{background:#f4efe3}
+.icon-link.danger{color:#b4483a}
+.icon-link.danger:hover{background:#fdecea}
+form.inline{display:inline}
+.admin-form{display:grid;gap:12px;max-width:720px}
+.form-card{background:#fff;border:1px solid #e6e3da;border-radius:16px;padding:16px}
+.form-card h2{font-size:14px;font-weight:900;margin-bottom:12px}
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.form-actions{display:flex;gap:8px;flex-wrap:wrap}
+.check{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:#3c4a45}
+.check input{width:18px;height:18px;accent-color:#111111}
+.hint{font-size:11.5px;color:#7b8783;margin-top:5px;line-height:1.6}
+.upload-row{display:grid;grid-template-columns:96px 1fr;gap:14px;align-items:start}
+.upload-preview{width:96px;height:96px;border-radius:12px;overflow:hidden;background:#eef1ee;border:1px solid #e6e3da}
+.upload-preview img{width:100%;height:100%;object-fit:cover}
+.login-body{background:linear-gradient(160deg,#111111,#0b0b0b);min-height:100vh;display:grid;place-items:center;padding:20px}
+.login-wrap{width:100%;max-width:380px}
+.login-card{background:#fff;border-radius:20px;padding:24px 20px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+.login-logo{width:52px;height:52px;border-radius:14px;background:#111111;color:#d4af37;display:grid;place-items:center;margin-bottom:12px}
+.login-logo svg{width:26px;height:26px}
+.login-card h1{font-size:20px;font-weight:900}
+.login-sub{font-size:12.5px;color:#63726d;margin-bottom:14px}
+.login-note{font-size:11.5px;color:#8a948f;margin-top:12px;text-align:center}
+@media (min-width:600px){
+  .arow{grid-template-columns:60px 1fr auto auto auto;padding:10px 14px}
+  .arow img{width:60px;height:60px;grid-row:auto}
+}

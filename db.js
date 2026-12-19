@@ -1,0 +1,105 @@
+/* ============================================================================
+   قاعدة البيانات — Postgres (Supabase)
+   ----------------------------------------------------------------------------
+   Same job as the old db.js, but Postgres instead of a local SQLite file, so
+   the data survives a restart/redeploy of a free Render service.
+
+   • createPgDb()  → the production connection (DATABASE_URL)
+   • createDb(exec) → the query layer on its own, so it can be tested against
+                      any Postgres-speaking driver.
+   ========================================================================== */
+const fs = require("fs");
+const path = require("path");
+const config = require("./config");
+const { hashPassword } = require("./lib/auth");
+
+const SCHEMA = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
+
+/* Postgres numeric comes back as a string; the shop works in numbers. */
+const num = (v) => (v === null || v === undefined ? null : Number(v));
+
+function normalizeProduct(row) {
+  if (!row) return row;
+  return { ...row, price: num(row.price), old_price: num(row.old_price), visible: !!row.visible };
+}
+
+function createDb(exec) {
+  const q = (sql, params = []) => exec(sql, params);
+  const all = async (sql, params = []) => (await q(sql, params)).rows || [];
+  const get = async (sql, params = []) => (await all(sql, params))[0] || null;
+
+  async function init() {
+    await q(SCHEMA);
+
+    /* ---------- حساب الأدمن: من متغيرات البيئة ---------- */
+    const username = config.admin.username;
+    const passwordHash = hashPassword(config.admin.password);
+    const existing = await get("SELECT id FROM admins WHERE username = $1", [username]);
+    if (!existing) {
+      await q("INSERT INTO admins (username, password_hash) VALUES ($1, $2)", [username, passwordHash]);
+      console.log("[db] تم إنشاء حساب الأدمن:", username);
+    } else {
+      await q("UPDATE admins SET password_hash = $2 WHERE username = $1", [username, passwordHash]);
+      console.log("[db] تم ضبط كلمة سر الأدمن من متغيرات البيئة:", username);
+    }
+
+    /* ---------- أول تشغيل: 3 منتجات تجريبية ---------- */
+    const row = await get("SELECT count(*)::int AS c FROM products");
+    if (row && row.c === 0) {
+      const seed = [
+        { name: "تلاجة 14 قدم نوفروست بابين", category: "fridges", brand: "توشيبا",
+          price: 18900, old_price: 22500, condition: "فرز أول", image: "/img/fridge-14.svg",
+          description: "تلاجة نوفروست بابين، مفحوصة كهربائياً قبل العرض.",
+          specs: "السعة: 14 قدم\nالنوع: نوفروست\nالأبواب: 2 باب\nاللون: سيلفر" },
+        { name: "غسالة أوتوماتيك 8 كيلو", category: "washers", brand: "إل جي",
+          price: 15750, old_price: 18400, condition: "فرز أول", image: "/img/washer-8.svg",
+          description: "غسالة أوتوماتيك كاملة، متجربة على البرامج قبل العرض.",
+          specs: "الحمولة: 8 كيلو\nالنوع: أوتوماتيك\nالدوران: 1200 لفة" },
+        { name: "تكييف سبليت 1.5 حصان بارد", category: "ac", brand: "كاريير",
+          price: 24500, old_price: 27900, condition: "فرز أول", image: "/img/ac-15.svg",
+          description: "تكييف سبليت بارد، شامل الوحدة الخارجية والريموت.",
+          specs: "القدرة: 1.5 حصان\nالتبريد: بارد\nالغاز: R410" }
+      ];
+      for (const p of seed) {
+        await q(
+          `INSERT INTO products (name, category, brand, price, old_price, condition, description, specs, image, visible)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true)`,
+          [p.name, p.category, p.brand, p.price, p.old_price, p.condition, p.description, p.specs, p.image]
+        );
+      }
+      console.log("[db] تم إدخال 3 منتجات تجريبية");
+    }
+  }
+
+  return { q, all, get, init };
+}
+
+/* ---------- الاتصال الحقيقي (pg) ---------- */
+function createPgDb(connectionString = process.env.DATABASE_URL) {
+  if (!connectionString) {
+    throw new Error(
+      "DATABASE_URL مش موجود. انسخ Connection string من Supabase (Connect → Session pooler) وحطه في البيئة."
+    );
+  }
+  const { Pool, types } = require("pg");
+  // numeric(12,2) → number (otherwise prices arrive as strings and comparisons break)
+  types.setTypeParser(1700, (v) => (v === null ? null : Number(v)));
+
+  const pool = new Pool({
+    connectionString,
+    // Supabase requires TLS on every connection. The shared pooler's chain
+    // isn't in Node's trust store, so verify encryption without pinning the CA.
+    ssl: process.env.PGSSLMODE === "disable" ? false : { rejectUnauthorized: false },
+    max: Number(process.env.PG_POOL_MAX || 3),
+    idleTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 15_000
+  });
+  pool.on("error", (err) => console.error("[db] اتصال اتقطع:", err.message));
+
+  const db = createDb((sql, params) => pool.query(sql, params));
+  db.pool = pool;
+  db.normalizeProduct = normalizeProduct;
+  return db;
+}
+
+module.exports = { createDb, createPgDb, normalizeProduct };

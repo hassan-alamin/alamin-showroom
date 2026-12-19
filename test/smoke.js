@@ -1,0 +1,301 @@
+/* End-to-end smoke test for the Al-Amin app.
+   Run: npm i --no-save @electric-sql/pglite && node test/smoke.js
+   (PGlite is a real Postgres compiled to WASM, so no server is needed.)
+   Real Postgres (PGlite/WASM) + real Express routes + real multipart uploads.
+   Supabase Storage is exercised against a local stub that records the request. */
+const path = require("path");
+const fs = require("fs");
+const http = require("http");
+const { PGlite } = require("@electric-sql/pglite");
+
+const APP = path.join(__dirname, "..");
+process.env.NODE_ENV = "development";
+process.env.ADMIN_PASSWORD = "SmokeTest123";
+process.env.SESSION_SECRET = "smoke-test-secret";
+
+const createApp = require(path.join(APP, "app.js"));
+const { createDb } = require(path.join(APP, "db.js"));
+const config = require(path.join(APP, "config.js"));
+const { createStorage, supabaseStorage } = require(path.join(APP, "lib/storage.js"));
+
+let pass = 0, fail = 0;
+const check = (name, cond, extra = "") => {
+  if (cond) { pass++; console.log("  ok   " + name); }
+  else { fail++; console.log("  FAIL " + name + (extra ? "  → " + extra : "")); }
+};
+
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
+  "base64"
+);
+
+function multipart(fields, file) {
+  const boundary = "----smoke" + Math.random().toString(16).slice(2);
+  const parts = [];
+  for (const [k, v] of Object.entries(fields)) {
+    parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`));
+  }
+  if (file) {
+    parts.push(Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="image"; filename="${file.filename}"\r\n` +
+      `Content-Type: ${file.contentType}\r\n\r\n`));
+    parts.push(file.buffer);
+    parts.push(Buffer.from("\r\n"));
+  }
+  parts.push(Buffer.from(`--${boundary}--\r\n`));
+  return { body: Buffer.concat(parts), contentType: `multipart/form-data; boundary=${boundary}` };
+}
+
+async function req(port, method, url, { body, headers = {}, cookie } = {}) {
+  const h = { ...headers };
+  if (cookie) h.cookie = cookie;
+  const res = await fetch(`http://127.0.0.1:${port}${url}`, { method, body, headers: h, redirect: "manual" });
+  const text = await res.text();
+  return { status: res.status, text, headers: res.headers, location: res.headers.get("location"), setCookie: res.headers.getSetCookie() };
+}
+const form = (fields, cookie) => ({
+  body: new URLSearchParams(fields).toString(),
+  headers: { "content-type": "application/x-www-form-urlencoded" },
+  cookie
+});
+const cookieFrom = (setCookies) =>
+  setCookies.map((c) => c.split(";")[0]).join("; ");
+const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s)); });
+
+(async () => {
+  /* ---------------- database ---------------- */
+  const pglite = await PGlite.create();
+  const exec = async (sql, params = []) => {
+    if (!params.length && (sql.match(/;/g) || []).length > 1) { await pglite.exec(sql); return { rows: [] }; }
+    return pglite.query(sql, params);
+  };
+  const db = createDb(exec);
+  await db.init();
+
+  const products = await db.all("SELECT * FROM products ORDER BY id");
+  check("schema + seed: 3 sample products", products.length === 3, String(products.length));
+  const { normalizeProduct } = require(path.join(APP, "db.js"));
+  check("prices are coerced to numbers for the views", typeof normalizeProduct(products[0]).price === "number", typeof normalizeProduct(products[0]).price);
+  check("visible is a boolean", products[0].visible === true, typeof products[0].visible);
+  const adminRow = await db.get("SELECT * FROM admins WHERE username = $1", ["admin"]);
+  check("admin seeded from env", !!adminRow);
+  await db.init(); // second boot must be idempotent
+  check("re-running init() does not duplicate rows",
+    (await db.all("SELECT id FROM products")).length === 3 && (await db.all("SELECT id FROM admins")).length === 1);
+
+  const storage = createStorage({});
+  check("dev falls back to local storage", storage.driver === "local", storage.driver);
+  const uploadsDir = path.join(APP, "public/uploads");
+  const before = new Set(fs.existsSync(uploadsDir) ? fs.readdirSync(uploadsDir) : []);
+
+  const app = createApp({ db, storage });
+  const server = await listen(app);
+  const port = server.address().port;
+
+  /* ---------------- storefront ---------------- */
+  console.log("\nStorefront");
+  let r = await req(port, "GET", "/");
+  check("GET / 200", r.status === 200, String(r.status));
+  check("home shows shop name", r.text.includes("الآمين للأجهزة الكهربائية"));
+  check("home shows a seeded product", r.text.includes("تلاجة 14 قدم نوفروست بابين"));
+  check("home shows the logo image", r.text.includes("/img/logo.jpg"));
+  check("home shows delivery note", r.text.includes("الشحن داخل إسكندرية فقط"));
+  check("discount math works on real numbers (18900 of 22500 = 16%)", r.text.includes("خصم 16%"));
+
+  r = await req(port, "GET", "/products");
+  check("GET /products 200", r.status === 200);
+  check("listing shows all 3", ["تلاجة", "غسالة", "تكييف"].every((s) => r.text.includes(s)));
+
+  r = await req(port, "GET", "/products?cat=washers");
+  check("category filter", r.text.includes("غسالة أوتوماتيك") && !r.text.includes("تكييف سبليت"));
+
+  r = await req(port, "GET", "/products?q=" + encodeURIComponent("توشيبا"));
+  check("search by brand word", r.text.includes("تلاجة 14 قدم") && !r.text.includes("غسالة أوتوماتيك"));
+
+  r = await req(port, "GET", "/products?min=20000");
+  check("min price filter", r.text.includes("تكييف سبليت") && !r.text.includes("تلاجة 14 قدم"));
+
+  r = await req(port, "GET", "/products?max=16000");
+  check("max price filter", r.text.includes("غسالة أوتوماتيك") && !r.text.includes("تكييف سبليت"));
+
+  r = await req(port, "GET", "/products?sort=asc");
+  const iLow = r.text.indexOf("15,750"), iMid = r.text.indexOf("18,900"), iHigh = r.text.indexOf("24,500");
+  check("sort ascending", iLow > -1 && iLow < iMid && iMid < iHigh, `${iLow},${iMid},${iHigh}`);
+
+  r = await req(port, "GET", "/products?brand=" + encodeURIComponent("إل جي"));
+  check("brand filter", r.text.includes("غسالة أوتوماتيك") && !r.text.includes("تكييف سبليت"));
+
+  r = await req(port, "GET", "/products?view=list");
+  check("list view renders", r.status === 200);
+
+  r = await req(port, "GET", "/product/1");
+  check("product page 200", r.status === 200);
+  check("product page shows specs", r.text.includes("السعة") && r.text.includes("14 قدم"));
+  check("product page has WhatsApp CTA", r.text.includes("wa.me/201009332271"));
+
+  check("product 404 for unknown id", (await req(port, "GET", "/product/9999")).status === 404);
+  check("product 404 for non-numeric id", (await req(port, "GET", "/product/abc")).status === 404);
+
+  for (const p of ["/cart", "/about", "/faq", "/contact", "/returns"]) {
+    check(`GET ${p} 200`, (await req(port, "GET", p)).status === 200);
+  }
+  check("GET /healthz 200", (await req(port, "GET", "/healthz")).status === 200);
+  check("unknown route 404", (await req(port, "GET", "/nope")).status === 404);
+
+  /* ---------------- admin auth ---------------- */
+  console.log("\nAdmin auth");
+  r = await req(port, "GET", "/admin");
+  check("logged-out /admin redirects to login", r.status === 302 && r.location === "/admin/login", `${r.status} ${r.location}`);
+  check("login page 200", (await req(port, "GET", "/admin/login")).status === 200);
+
+  r = await req(port, "POST", "/admin/login", form({ username: "admin", password: "wrong" }));
+  check("wrong password 401", r.status === 401);
+
+  r = await req(port, "POST", "/admin/login", form({ username: "admin", password: "SmokeTest123" }));
+  check("correct password redirects to /admin", r.status === 302 && r.location === "/admin", `${r.status} ${r.location}`);
+  const cookie = cookieFrom(r.setCookie);
+  check("session cookie is httpOnly + signed pair", r.setCookie.length === 2 && /HttpOnly/i.test(r.setCookie[0]), JSON.stringify(r.setCookie));
+
+  r = await req(port, "GET", "/admin", { cookie });
+  check("admin list with cookie 200", r.status === 200);
+  check("admin list shows products", r.text.includes("تلاجة 14 قدم") && r.text.includes("تعديل"));
+
+  /* ---------------- admin CRUD ---------------- */
+  console.log("\nAdmin CRUD");
+  const base = { name: "بوتاجاز 5 شعلة", category: "cookers", brand: "يونيفرسال", price: "13500",
+    old_price: "15000", condition: "فرز تاني", description: "بوتاجاز 5 شعلة بحالة ممتازة",
+    specs: "الشعلات: 5\nاللون: ستانلس", visible: "1" };
+
+  let mp = multipart(base, { filename: "a.png", contentType: "image/png", buffer: PNG });
+  r = await req(port, "POST", "/admin/products", { body: mp.body, headers: { "content-type": mp.contentType }, cookie });
+  check("create product 302", r.status === 302 && r.location.startsWith("/admin?ok="), `${r.status} ${r.location}`);
+  const created = await db.get("SELECT * FROM products WHERE name = $1", ["بوتاجاز 5 شعلة"]);
+  check("product row created", !!created);
+  check("image stored by the storage driver", created && created.image.startsWith("/uploads/"), created && created.image);
+  check("uploaded file exists on disk", created && fs.existsSync(path.join(uploadsDir, path.basename(created.image))));
+  const firstImage = created.image;
+
+  r = await req(port, "GET", "/product/" + created.id);
+  check("new product visible on storefront", r.status === 200 && r.text.includes("بوتاجاز 5 شعلة"));
+  check("new product page uses uploaded image", r.text.includes(firstImage));
+
+  mp = multipart({ ...base, name: "بوتاجاز 5 شعلة - معدل" }, { filename: "b.png", contentType: "image/png", buffer: PNG });
+  r = await req(port, "POST", "/admin/products/" + created.id, { body: mp.body, headers: { "content-type": mp.contentType }, cookie });
+  check("edit with new image 302", r.status === 302, String(r.status));
+  const edited = await db.get("SELECT * FROM products WHERE id = $1", [created.id]);
+  check("name updated", edited.name === "بوتاجاز 5 شعلة - معدل", edited.name);
+  check("image replaced", edited.image !== firstImage && edited.image.startsWith("/uploads/"));
+  check("old image removed from disk", !fs.existsSync(path.join(uploadsDir, path.basename(firstImage))));
+  check("new image on disk", fs.existsSync(path.join(uploadsDir, path.basename(edited.image))));
+  const secondImage = edited.image;
+
+  mp = multipart({ ...base, name: "بوتاجاز 5 شعلة - معدل", remove_image: "1" });
+  r = await req(port, "POST", "/admin/products/" + created.id, { body: mp.body, headers: { "content-type": mp.contentType }, cookie });
+  const cleared = await db.get("SELECT * FROM products WHERE id = $1", [created.id]);
+  check("remove_image clears the column", r.status === 302 && cleared.image === "", `status ${r.status} image "${cleared.image}"`);
+  check("removed image file deleted", !fs.existsSync(path.join(uploadsDir, path.basename(secondImage))));
+
+  r = await req(port, "POST", `/admin/products/${created.id}/toggle`, { ...form({}, cookie) });
+  check("toggle 302", r.status === 302);
+  check("hidden product 404s on storefront", (await req(port, "GET", "/product/" + created.id)).status === 404);
+  check("hidden product gone from listing", !(await req(port, "GET", "/products")).text.includes("بوتاجاز 5 شعلة - معدل"));
+  await req(port, "POST", `/admin/products/${created.id}/toggle`, form({}, cookie));
+  check("toggled back on", (await req(port, "GET", "/product/" + created.id)).status === 200);
+
+  mp = multipart({ ...base, name: "" }, { filename: "c.png", contentType: "image/png", buffer: PNG });
+  r = await req(port, "POST", "/admin/products", { body: mp.body, headers: { "content-type": mp.contentType }, cookie });
+  check("validation: missing name 400", r.status === 400 && r.text.includes("اسم المنتج مطلوب"), String(r.status));
+
+  mp = multipart(base);
+  r = await req(port, "POST", "/admin/products", { body: mp.body, headers: { "content-type": mp.contentType }, cookie });
+  check("validation: missing image 400", r.status === 400 && r.text.includes("لازم ترفع صورة"), String(r.status));
+
+  mp = multipart(base, { filename: "x.txt", contentType: "text/plain", buffer: Buffer.from("hello") });
+  r = await req(port, "POST", "/admin/products", { body: mp.body, headers: { "content-type": mp.contentType }, cookie });
+  check("wrong file type rejected 400", r.status === 400 && r.text.includes("نوع الصورة مش مدعوم"), String(r.status));
+
+  const beforeDelete = (await db.all("SELECT id FROM products")).length;
+  r = await req(port, "POST", `/admin/products/${created.id}/delete`, form({}, cookie));
+  check("delete 302", r.status === 302);
+  check("row deleted", (await db.all("SELECT id FROM products")).length === beforeDelete - 1);
+  check("product 404 after delete", (await req(port, "GET", "/product/" + created.id)).status === 404);
+
+  /* ---------------- session survives a restart ---------------- */
+  console.log("\nRestart + session");
+  server.close();
+  const app2 = createApp({ db, storage });
+  const server2 = await listen(app2);
+  const port2 = server2.address().port;
+  r = await req(port2, "GET", "/admin", { cookie });
+  check("admin session survives a fresh app instance", r.status === 200, String(r.status));
+  r = await req(port2, "POST", "/admin/logout", form({}, cookie));
+  check("logout redirects", r.status === 302 && r.location === "/admin/login");
+  const clearedCookie = cookieFrom(r.setCookie);
+  check("logout clears the session", (await req(port2, "GET", "/admin", { cookie: clearedCookie })).status === 302);
+  server2.close();
+
+  /* ---------------- rate limit ---------------- */
+  console.log("\nRate limit");
+  const app3 = createApp({ db, storage });
+  const server3 = await listen(app3);
+  const port3 = server3.address().port;
+  let last = 0;
+  for (let i = 0; i < 9; i++) last = (await req(port3, "POST", "/admin/login", form({ username: "admin", password: "nope" }))).status;
+  check("9th bad login is 429", last === 429, String(last));
+  server3.close();
+
+  /* ---------------- secure cookie behaviour (production) ---------------- */
+  console.log("\nProduction cookie");
+  const saved = config.session.secure;
+  config.session.secure = true;
+  const app5 = createApp({ db, storage });
+  const server5 = await listen(app5);
+  const port5 = server5.address().port;
+  let r5 = await req(port5, "POST", "/admin/login", { ...form({ username: "admin", password: "SmokeTest123" }), headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-proto": "https" } });
+  check("secure cookie set behind an HTTPS proxy", r5.setCookie.length === 2 && /Secure/i.test(r5.setCookie[0]), JSON.stringify(r5.setCookie));
+  const r6 = await req(port5, "POST", "/admin/login", form({ username: "admin", password: "SmokeTest123" }));
+  check("secure cookie not set over plain http", r6.setCookie.length === 0, JSON.stringify(r6.setCookie));
+  config.session.secure = saved;
+  server5.close();
+
+  /* ---------------- Supabase Storage request shape ---------------- */
+  console.log("\nSupabase Storage driver (local stub)");
+  const calls = [];
+  const stub = http.createServer((rq, rs) => {
+    const chunks = [];
+    rq.on("data", (c) => chunks.push(c));
+    rq.on("end", () => {
+      calls.push({ method: rq.method, url: rq.url, headers: rq.headers, body: Buffer.concat(chunks) });
+      rs.writeHead(200, { "content-type": "application/json" });
+      rs.end("{}");
+    });
+  });
+  await new Promise((res) => stub.listen(0, res));
+  const stubPort = stub.address().port;
+  const supa = supabaseStorage({ url: `http://127.0.0.1:${stubPort}`, key: "sb_secret_test", bucket: "product-images" });
+
+  const url = await supa.save({ buffer: PNG, mimetype: "image/png" });
+  const up = calls[0];
+  check("upload URL is the public object URL", url.startsWith(`http://127.0.0.1:${stubPort}/storage/v1/object/public/product-images/`), url);
+  check("upload is POST to /storage/v1/object/<bucket>/<name>", up.method === "POST" && up.url.startsWith("/storage/v1/object/product-images/"), `${up.method} ${up.url}`);
+  check("upload sends apikey + bearer", up.headers.apikey === "sb_secret_test" && up.headers.authorization === "Bearer sb_secret_test", JSON.stringify(up.headers));
+  check("upload sends the image content-type", up.headers["content-type"] === "image/png", up.headers["content-type"]);
+  check("upload sends the bytes", up.body.equals(PNG));
+
+  await supa.remove(url);
+  const del = calls[1];
+  check("delete is DELETE on the bucket", del && del.method === "DELETE" && del.url === "/storage/v1/object/product-images", del && `${del.method} ${del.url}`);
+  check("delete names the object", del && JSON.parse(del.body.toString()).prefixes[0] === path.basename(url), del && del.body.toString());
+
+  await supa.remove("/uploads/not-ours.png");
+  check("delete ignores non-Supabase URLs", calls.length === 2, String(calls.length));
+
+  stub.close();
+
+  /* ---------------- cleanup ---------------- */
+  const after = fs.existsSync(uploadsDir) ? fs.readdirSync(uploadsDir) : [];
+  for (const f of after) if (!before.has(f)) fs.unlinkSync(path.join(uploadsDir, f));
+
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error("CRASH", e); process.exit(2); });

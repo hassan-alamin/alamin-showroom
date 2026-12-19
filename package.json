@@ -1,0 +1,21 @@
+{
+  "name": "alamin-showroom",
+  "version": "1.1.0",
+  "private": true,
+  "description": "معرض الأمين للأجهزة الكهربائية — storefront + admin (Postgres + object storage)",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "set-password": "node scripts/set-password.js"
+  },
+  "dependencies": {
+    "cookie-session": "^2.1.1",
+    "express": "^4.21.1",
+    "multer": "^2.5.0",
+    "pg": "^8.23.1"
+  }
+}

@@ -1,0 +1,125 @@
+/* ============================================================================
+   معرض الأمين — الإعدادات في مكان واحد
+   ----------------------------------------------------------------------------
+   كل حاجة عن المعرض (الاسم، الشعار، الفروع، الأرقام، المواعيد، الشحن، العروض)
+   بتتعدّل من الملف ده وخلاص. المنتجات نفسها بتتدار من لوحة الأدمن.
+   ========================================================================== */
+
+const isProd = process.env.NODE_ENV === "production";
+
+// كلمة سر الأدمن: لازم تتحدد في الإنتاج، وفي التطوير فيه قيمة مبدئية.
+const adminPassword = process.env.ADMIN_PASSWORD || (isProd ? "" : "Alamin@2026");
+if (isProd && !adminPassword) {
+  throw new Error(
+    "ADMIN_PASSWORD مش موجود. حطه في Environment variables على Render قبل التشغيل."
+  );
+}
+if (isProd && adminPassword.length < 8) {
+  throw new Error("ADMIN_PASSWORD لازم يكون 8 حروف على الأقل.");
+}
+
+// سر توقيع كوكي الأدمن: في الإنتاج لازم يكون موجود ومش افتراضي.
+const sessionSecret = process.env.SESSION_SECRET || (isProd ? "" : "alamin-dev-secret-change-me");
+if (isProd && !sessionSecret) {
+  throw new Error(
+    "SESSION_SECRET مش موجود. حطه في Environment variables على Render (أي نص عشوائي طويل)."
+  );
+}
+
+module.exports = {
+  // ---------- السيرفر ----------
+  port: process.env.PORT || 3000,
+  isProd,
+
+  // ---------- بيانات المعرض ----------
+  site: {
+    // الاسم بكلام حسن بالحرف
+    name: "الآمين للأجهزة الكهربائية",
+    nameFull: "الآمين للأجهزة الكهربائية لتجارة الفرز الاول والفرز التاني وكسر الزيرو",
+    tagline: "لتجارة الفرز الاول والفرز التاني وكسر الزيرو",
+
+    whatsapp: "201009332271",          // بصيغة دولية للروابط (مصر 20 بدون الصفر)
+    whatsappDisplay: "01009332271",
+
+    branchesTitle: "الفروع داخل الإسكندرية",
+    contactTitle: "تليفون للتواصل والاستفسار",
+
+    hours: "من 12 الظهر لـ 12 بالليل",
+    deliveryNote: "الشحن داخل إسكندرية فقط",
+
+    heroTitle: 'أجهزة كهربائية <span>فرز أول وتاني</span> بأسعار المعرض',
+    heroText: "تلاجات وغسالات وتكييفات وبوتاجازات وسخانات، بحالات مختلفة وأسعار مختلفة، وتقدر تعاين أي جهاز بنفسك قبل الحجز.",
+
+    // شريط العروض في الرئيسية — PLACEHOLDER: بدّل العروض بعروضك الحقيقية
+    offers: [
+      { title: "عرض على التكييفات", text: "اسأل على سعر التكييفات دلوقتي", tag: "عرض الشهر" },
+      { title: "فرز تاني بسعر أقل", text: "ملاحظات شكلية بسيطة وسعر أوطى", tag: "متوفر" },
+      { title: "أجهزة كسر زيرو", text: "جديد والكرتونة مفتوحة بسعر أقل", tag: "متوفر" }
+    ],
+
+    social: { facebook: "#", instagram: "#", tiktok: "#" }
+  },
+
+  // ---------- الفروع (الأسماء والعناوين والأرقام كما بعتها حسن) ----------
+  branches: [
+    {
+      name: "الفرع الرئيسي – طوسون",
+      address: "الإسكندرية – طوسون – شارع المستشارين أمام ابن البلد ماركت (إسكان مبارك)",
+      phoneLabel: "رقم معرض المستشارين",
+      phone: "035626684",
+      phoneHref: "+2035626684"
+    },
+    {
+      name: "الفرع الثاني – طوسون",
+      address: "الإسكندرية – طوسون – شارع 16 أمام كافيه الفرسان",
+      phoneLabel: "رقم معرض ال16",
+      phone: "035688359",
+      phoneHref: "+2035688359"
+    }
+  ],
+
+  // ---------- الأقسام ----------
+  categories: [
+    { id: "fridges", name: "تلاجات",      icon: "fridge", desc: "نوفروست وعادي" },
+    { id: "washers", name: "غسالات",      icon: "washer", desc: "أوتوماتيك وفوق أوتوماتيك" },
+    { id: "ac",      name: "تكييفات",     icon: "ac",     desc: "سبليت بارد وساخن" },
+    { id: "cookers", name: "بوتاجازات",   icon: "cooker", desc: "4 و5 شعلة" },
+    { id: "heaters", name: "سخانات",      icon: "heater", desc: "كهرباء وغاز" },
+    { id: "small",   name: "أجهزة صغيرة", icon: "micro",  desc: "ميكروويف ومراوح" }
+  ],
+
+  conditions: ["جديد", "فرز أول", "فرز تاني", "كسر زيرو"],
+
+  // نص سياسة الاسترجاع — PLACEHOLDER لحد ما حسن يقول سياسته الحقيقية
+  policy: {
+    returns:
+      "الاسترجاع والاستبدال بيتفق عليه مع المعرض قبل الاستلام. اسأل قبل ما تحجز وإحنا هنوضّحلك الشروط بالظبط."
+  },
+
+  // ---------- الأدمن ----------
+  admin: {
+    username: process.env.ADMIN_USER || "admin",
+    // كلمة السر بتتقرا من البيئة وبتتكتب في قاعدة البيانات مع كل تشغيل.
+    // تغييرها = عدّل ADMIN_PASSWORD على Render واعمل Restart.
+    password: adminPassword
+  },
+
+  session: {
+    secret: sessionSecret,
+    maxAgeHours: 12,
+    // كوكي آمن (HTTPS فقط) في الإنتاج. لو احتجت تطفيه: COOKIE_SECURE=false
+    secure: process.env.COOKIE_SECURE === "false" ? false : isProd
+  },
+
+  // ---------- الصور ----------
+  uploads: {
+    dir: "public/uploads",        // للتطوير المحلي بس
+    maxSizeMB: 6,
+    allowed: ["image/jpeg", "image/png", "image/webp"]
+  },
+
+  storage: {
+    // اسم الـ bucket في Supabase Storage (لازم يكون Public)
+    bucket: process.env.SUPABASE_BUCKET || "product-images"
+  }
+};

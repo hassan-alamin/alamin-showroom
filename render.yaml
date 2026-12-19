@@ -1,0 +1,34 @@
+# Render Blueprint — free web service for the Al-Amin storefront.
+# Use this only if you deploy through Render's "New → Blueprint" flow.
+# For the normal "New → Web Service" flow, the same values are in DEPLOY-RUNBOOK.md.
+services:
+  - type: web
+    name: alamin-showroom
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: main
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Paste from Supabase → Connect → Session pooler (port 5432)
+      - key: DATABASE_URL
+        sync: false
+      # Paste from Supabase → Connect (Project URL) and Settings → API Keys
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: SUPABASE_BUCKET
+        value: product-images
+      # Render generates this one.
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: ADMIN_USER
+        value: admin
+      - key: ADMIN_PASSWORD
+        sync: false
