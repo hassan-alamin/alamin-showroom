@@ -149,11 +149,35 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   check("catalog shows the shop name", r.text.includes("الآمين للأجهزة الكهربائية"));
   check("catalog shows the WhatsApp number", r.text.includes("01009332271"));
   check("catalog shows both branches", r.text.includes("شارع المستشارين") && r.text.includes("كافيه الفرسان"));
-  check("catalog shows the products", r.text.includes("تلاجة 14 قدم") && r.text.includes("تكييف سبليت"));
-  check("catalog shows a condition badge", r.text.includes("فرز أول"));
-  check("catalog shows the discount", r.text.includes("وفّر 16%"));
   check("catalog links to the PDF", r.text.includes("/catalog.pdf"));
   check("catalog links back to the shop", r.text.includes('href="/products"'));
+
+  /* the catalog is a shop window: categories are doors, not one long list */
+  check("catalog opens on the categories, not on every product at once",
+    !r.text.includes("تلاجة 14 قدم") && !r.text.includes("تكييف سبليت"));
+  for (const c of config.categories) {
+    check(`catalog has a door for ${c.name}`, r.text.includes(`href="/catalog?cat=${c.id}"`), c.id);
+  }
+
+  const fridges = await req(port, "GET", "/catalog?cat=fridges");
+  check("GET /catalog?cat=fridges 200", fridges.status === 200, String(fridges.status));
+  check("the fridges door shows the fridges", fridges.text.includes("تلاجة 14 قدم"));
+  check("the fridges door leaves the other categories out", !fridges.text.includes("تكييف سبليت"));
+  check("the fridges door is titled with its category", fridges.text.includes("<h1>تلاجات</h1>"));
+  check("catalog shows a condition badge", fridges.text.includes("فرز أول"));
+  check("catalog shows the discount", fridges.text.includes("وفّر 16%"));
+
+  const ac = await req(port, "GET", "/catalog?cat=ac");
+  check("the cookers-style door: /catalog?cat=ac shows the AC", ac.status === 200 && ac.text.includes("تكييف سبليت"));
+  check("the ac door leaves the fridges out", !ac.text.includes("تلاجة 14 قدم"));
+
+  /* a category nobody has stocked yet still opens, with a way to ask */
+  const freezers = await req(port, "GET", "/catalog?cat=freezers");
+  check("the freezers door opens with an empty state", freezers.status === 200 && freezers.text.includes("القسم ده فاضي دلوقتي"));
+  check("the empty door offers WhatsApp", freezers.text.includes("wa.me/"));
+
+  const bogus = await req(port, "GET", "/catalog?cat=nope");
+  check("an unknown category falls back to the catalog front page", bogus.status === 200 && bogus.text.includes("cat-entry"));
 
   r = await req(port, "GET", "/catalog.pdf");
   check("GET /catalog.pdf 200", r.status === 200, String(r.status));
@@ -192,7 +216,7 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
 
   /* hidden products stay out of the catalog */
   await db.q("UPDATE products SET visible = false WHERE name = $1", ["تكييف سبليت 1.5 حصان بارد"]);
-  r = await req(port, "GET", "/catalog");
+  r = await req(port, "GET", "/catalog?cat=ac");
   check("hidden product is not in the catalog", !r.text.includes("تكييف سبليت"));
   r = await req(port, "GET", "/catalog.pdf");
   const pdf2 = Buffer.from(await (await fetch(`http://127.0.0.1:${port}/catalog.pdf`)).arrayBuffer());
@@ -216,6 +240,13 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   check("config: كسر زيرو = a few months of use",
     config.conditionNotes["كسر زيرو"] === "استخدام شهور بسيطة");
 
+  /* فريزرات — the category Hassan added: chest or drawer freezers */
+  const freez = config.categories.find((c) => c.id === "freezers");
+  check("config: فريزرات category exists", !!freez && freez.name === "فريزرات", JSON.stringify(freez));
+  check("config: فريزرات is صندوق أو أدراج", !!freez && freez.desc === "صندوق أو أدراج", freez && freez.desc);
+  check("storefront nav offers فريزرات", (await req(port, "GET", "/products")).text.includes("فريزرات"));
+  check("home page offers فريزرات", (await req(port, "GET", "/")).text.includes("فريزرات"));
+
   const guide = await req(port, "GET", "/catalog");
   check("catalog guide: no جديد card", !guide.text.includes(">جديد<") && !guide.text.includes("cond-new"));
   for (const c of config.conditions) {
@@ -237,7 +268,7 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
       [name, "fridges", "توشيبا", 10000, 12000, cond, "وصف للاختبار", "الحالة: " + cond, "/img/fridge-14.svg"]);
   }
   const list = await req(port, "GET", "/products");
-  const catp = await req(port, "GET", "/catalog");
+  const catp = await req(port, "GET", "/catalog?cat=fridges"); /* the test rows are all fridges */
   for (const [name, cond, badge, condCls] of COND) {
     const row = await db.get("SELECT id FROM products WHERE name = $1", [name]);
     const page = await req(port, "GET", "/product/" + row.id);
@@ -285,6 +316,8 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   r = await req(port, "GET", "/admin", { cookie });
   check("admin list with cookie 200", r.status === 200);
   check("admin list shows products", r.text.includes("تلاجة 14 قدم") && r.text.includes("تعديل"));
+  const adminNew = await req(port, "GET", "/admin/products/new", { cookie });
+  check("admin product form offers the فريزرات category", adminNew.text.includes('value="freezers"'), String(adminNew.status));
 
   /* ---------------- admin CRUD ---------------- */
   console.log("\nAdmin CRUD");

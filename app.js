@@ -133,7 +133,10 @@ function createApp({ db, storage }) {
      admin manages, so neither can drift from what the shop is selling. */
   app.get("/catalog", ah(async (req, res) => {
     const products = await listVisible();
-    res.send(catalogPage.catalog(products, { base: `${req.protocol}://${req.get("host")}` }));
+    /* /catalog is the shop window: the categories. /catalog?cat=fridges opens
+       one category on its own, so a visitor who taps تلاجات sees the fridges. */
+    const cat = String(req.query.cat || "").slice(0, 40);
+    res.send(catalogPage.catalog(products, { base: `${req.protocol}://${req.get("host")}`, cat }));
   }));
 
   app.get("/catalog.pdf", ah(async (req, res) => {

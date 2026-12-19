@@ -4,6 +4,11 @@
    The public catalog: a dark page built from the same products the admin
    manages, with a button that downloads the PDF of exactly this content.
 
+   The catalog is a shop window, not one long list: /catalog shows the shop's
+   categories, and every category is a door — /catalog?cat=fridges opens the
+   fridges on their own. Hassan asked for it exactly like that: «اللي يفتح خانة
+   التلاجات تظهر له التلاجات، واللي يفتح البوتاجازات يلاقي البوتاجازات».
+
    The shop's own facts (name, tagline, branches, phones, hours, shipping note,
    categories, conditions, offers) all come from config.js.
    ========================================================================== */
@@ -14,6 +19,10 @@ const { arCount } = require("../lib/pdf-text");
 const { esc, money, catById, waLink, condName, savePct, imgOf, icon } = R;
 const S = config.site;
 const PROD_COUNT = { one: "منتج واحد", two: "منتجان", few: "منتجات", many: "منتج" };
+
+const CAT_IDS = config.categories.map((c) => c.id);
+/* products whose category is no longer in config still get a door of their own */
+const OTHER_CAT = { id: "other", name: "أجهزة تانية", icon: "tag", desc: "منتجات متنوعة" };
 
 const WA_ORDER = () => waLink("السلام عليكم، عايز أستفسر عن الأجهزة المتوفرة في " + S.name);
 
@@ -75,7 +84,7 @@ ${body}
   <div class="cat-wrap">
     <p class="cat-foot-name">${esc(S.nameFull)}</p>
     <p class="cat-foot-meta">واتساب ${esc(S.whatsappDisplay)} · ${esc(S.hours)} · ${esc(S.deliveryNote)}</p>
-    <p class="cat-foot-links"><a href="/products">كل المنتجات</a> · <a href="/contact">الفروع والتواصل</a> · <a href="/catalog.pdf">تحميل الكتالوج PDF</a></p>
+    <p class="cat-foot-links"><a href="/catalog">أقسام الكتالوج</a> · <a href="/products">كل المنتجات</a> · <a href="/contact">الفروع والتواصل</a> · <a href="/catalog.pdf">تحميل الكتالوج PDF</a></p>
   </div>
 </footer>
 </body>
@@ -116,13 +125,36 @@ function cover(base) {
   </section>`;
 }
 
-function categoryStrip() {
-  const items = config.categories.map((c) =>
-    `<a class="cat-chip" href="#cat-${c.id}"><b>${esc(c.name)}</b><small>${esc(c.desc)}</small></a>`).join("");
-  return `<section class="cat-section">
+/* ---------- الأقسام: كل قسم باب يدخل منه الزائر على منتجاته ---------- */
+function categoriesWithProducts(products) {
+  const counts = new Map();
+  for (const p of products) counts.set(p.category, (counts.get(p.category) || 0) + 1);
+
+  const list = config.categories.map((c) => ({ ...c, count: counts.get(c.id) || 0 }));
+  const rest = products.filter((p) => !CAT_IDS.includes(p.category)).length;
+  if (rest) list.push({ ...OTHER_CAT, count: rest });
+  return list;
+}
+
+function categoriesSection(products) {
+  const entries = categoriesWithProducts(products).map((c) => `
+    <a class="cat-entry" href="/catalog?cat=${esc(c.id)}">
+      <span class="cat-entry-ico">${icon(c.icon)}</span>
+      <span class="cat-entry-body">
+        <b>${esc(c.name)}</b>
+        <small>${esc(c.desc)}</small>
+      </span>
+      <span class="cat-entry-side">
+        <span class="cat-entry-count">${c.count ? arCount(c.count, PROD_COUNT) : "اسأل على واتساب"}</span>
+        ${icon("arrow")}
+      </span>
+    </a>`).join("");
+
+  return `<section class="cat-section" id="categories">
     <div class="cat-wrap">
       <h2 class="cat-h2">الأقسام</h2>
-      <div class="cat-chips">${items}</div>
+      <p class="cat-sub">دوس على القسم اللي بتدور عليه، وهتلاقي أجهزته لوحدها.</p>
+      <div class="cat-entries">${entries}</div>
     </div>
   </section>`;
 }
@@ -186,48 +218,6 @@ function productCard(p) {
   </article>`;
 }
 
-function productsSection(products) {
-  if (!products.length) {
-    return `<section class="cat-section" id="products">
-      <div class="cat-wrap">
-        <h2 class="cat-h2">منتجات المعرض</h2>
-        <div class="cat-empty">
-          <b>المنتجات بتتحدّث دلوقتي</b>
-          <p>الكتالوج بيتبني من المنتجات اللي في المتجر. أول ما تتضاف منتجات، بتنزل هنا تلقائياً بصورها وأسعارها. اسأل على واتساب عن المتوفر دلوقتي.</p>
-          <a class="cbtn cbtn-gold" href="${WA_ORDER()}" target="_blank" rel="noopener">${icon("whatsapp")} اسأل على واتساب</a>
-        </div>
-      </div>
-    </section>`;
-  }
-
-  /* grouped by category, in the shop's own order */
-  const groups = config.categories
-    .map((c) => ({ cat: c, items: products.filter((p) => p.category === c.id) }))
-    .filter((g) => g.items.length);
-  const known = new Set(config.categories.map((c) => c.id));
-  const rest = products.filter((p) => !known.has(p.category));
-  if (rest.length) groups.push({ cat: { id: "other", name: "أجهزة تانية", desc: "" }, items: rest });
-
-  const blocks = groups.map((g) => `
-    <div class="cat-group" id="cat-${esc(g.cat.id)}">
-      <div class="cat-group-head">
-        <h3>${esc(g.cat.name)}</h3>
-        <span>${arCount(g.items.length, PROD_COUNT)}</span>
-      </div>
-      <div class="cat-grid">${g.items.map(productCard).join("")}</div>
-    </div>`).join("");
-
-  return `<section class="cat-section" id="products">
-    <div class="cat-wrap">
-      <div class="cat-products-head">
-        <h2 class="cat-h2">منتجات المعرض</h2>
-        <span class="cat-count">${arCount(products.length, PROD_COUNT)}</span>
-      </div>
-      ${blocks}
-    </div>
-  </section>`;
-}
-
 function branchesSection() {
   const cards = config.branches.map((b) => `
     <article class="cat-branch">
@@ -259,7 +249,58 @@ function branchesSection() {
   </section>`;
 }
 
-function catalog(products, { base = "" } = {}) {
+/* ---------- قسم واحد لوحده: منتجاته بس ---------- */
+function categoryPage(products, catId, { base = "" } = {}) {
+  const cat = catId === OTHER_CAT.id ? OTHER_CAT : config.categories.find((c) => c.id === catId);
+  const items = catId === OTHER_CAT.id
+    ? products.filter((p) => !CAT_IDS.includes(p.category))
+    : products.filter((p) => p.category === catId);
+
+  const chips = [{ id: "", name: "كل الأقسام" }, ...config.categories].map((c) => {
+    const on = c.id === catId;
+    return `<a class="cat-chip${on ? " is-on" : ""}" href="${c.id ? "/catalog?cat=" + esc(c.id) : "/catalog"}"><b>${esc(c.name)}</b></a>`;
+  }).join("");
+
+  const list = items.length
+    ? `<div class="cat-grid">${items.map(productCard).join("")}</div>`
+    : `<div class="cat-empty">
+        <b>القسم ده فاضي دلوقتي</b>
+        <p>مفيش أجهزة معروضة في «${esc(cat.name)}» في الكتالوج دلوقتي. اسأل على واتساب عن المتوفر حالياً في المعرض.</p>
+        <a class="cbtn cbtn-gold" href="${WA_ORDER()}" target="_blank" rel="noopener">${icon("whatsapp")} اسأل على واتساب</a>
+      </div>`;
+
+  const body = `<section class="cat-section cat-head-sec">
+      <div class="cat-wrap">
+        <a class="cat-back" href="/catalog">${icon("back")} كل الأقسام</a>
+        <div class="cat-head">
+          <span class="cat-head-ico">${icon(cat.icon)}</span>
+          <div class="cat-head-txt">
+            <h1>${esc(cat.name)}</h1>
+            <p>${esc(cat.desc)} · ${items.length ? arCount(items.length, PROD_COUNT) : "مفيش معروض دلوقتي"}</p>
+          </div>
+        </div>
+        <div class="cat-chips cat-chips-switch">${chips}</div>
+      </div>
+    </section>
+    <section class="cat-section" id="products">
+      <div class="cat-wrap">${list}</div>
+    </section>
+    ${conditionsSection()}
+    ${branchesSection()}`;
+
+  return layout({
+    title: `${cat.name} — ${S.name}`,
+    description: `${cat.name} ${cat.desc} في ${S.nameFull}. الأسعار والحالات على واتساب ${S.whatsappDisplay}.`,
+    base,
+    body
+  });
+}
+
+function catalog(products, { base = "", cat = "" } = {}) {
+  const known = CAT_IDS.includes(cat) ||
+    (cat === OTHER_CAT.id && products.some((p) => !CAT_IDS.includes(p.category)));
+  if (known) return categoryPage(products, cat, { base });
+
   const body = `${cover(base)}
     <div class="cat-actions-bar">
       <div class="cat-wrap">
@@ -267,10 +308,9 @@ function catalog(products, { base = "" } = {}) {
         <a class="cbtn cbtn-ghost" href="${WA_ORDER()}" target="_blank" rel="noopener">${icon("whatsapp")} اطلب على واتساب</a>
       </div>
     </div>
-    ${categoryStrip()}
+    ${categoriesSection(products)}
     ${offersSection()}
     ${conditionsSection()}
-    ${productsSection(products)}
     ${branchesSection()}`;
 
   return layout({

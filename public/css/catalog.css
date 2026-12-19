@@ -168,22 +168,57 @@ svg{width:18px;height:18px;flex:0 0 auto}
 .cat-note b{color:var(--gold);font-size:13.5px}
 .cat-note p{margin-top:4px;color:var(--muted);font-size:12.5px}
 
-/* products */
-.cat-products-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
-.cat-group{margin-top:22px;scroll-margin-top:80px;background:rgba(255,255,255,.022);border:1px solid var(--line);border-radius:16px;padding:16px 16px 18px}
-.cat-group-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:10px}
-.cat-group-head h3{font-size:15px;font-weight:900;color:var(--gold-2)}
-.cat-group-head span{font-size:11.5px;color:var(--dim)}
+/* categories — every category is a door into its own products */
+.cat-entries{margin-top:16px;display:grid;grid-template-columns:1fr;gap:10px}
+.cat-entry{
+  display:flex;align-items:center;gap:12px;
+  background:var(--card);border:1px solid var(--line);border-radius:14px;
+  padding:12px 14px;transition:.16s ease;
+}
+.cat-entry:hover,.cat-entry:active{border-color:rgba(212,175,55,.55);background:var(--card-2)}
+.cat-entry-ico{
+  width:44px;height:44px;border-radius:12px;display:grid;place-items:center;flex:0 0 auto;
+  background:rgba(212,175,55,.1);border:1px solid rgba(212,175,55,.28);color:var(--gold);
+}
+.cat-entry-ico svg{width:22px;height:22px}
+.cat-entry-body{flex:1;min-width:0;display:flex;flex-direction:column}
+.cat-entry-body b{font-size:15px;font-weight:800;color:var(--gold-2)}
+.cat-entry-body small{font-size:11.5px;color:var(--dim)}
+.cat-entry-side{display:flex;align-items:center;gap:7px;flex:0 0 auto;color:var(--gold)}
+.cat-entry-count{font-size:11px;color:var(--dim)}
+.cat-entry-side svg{width:16px;height:16px}
 
-.cat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,300px));justify-content:start;gap:14px}
+/* one category on its own */
+.cat-head-sec{padding-top:22px}
+.cat-back{display:inline-flex;align-items:center;gap:6px;color:var(--gold);font-weight:800;font-size:12.5px}
+.cat-back svg{width:15px;height:15px}
+.cat-head{display:flex;align-items:center;gap:12px;margin-top:12px}
+.cat-head-ico{
+  width:52px;height:52px;border-radius:14px;display:grid;place-items:center;flex:0 0 auto;
+  background:rgba(212,175,55,.1);border:1px solid rgba(212,175,55,.3);color:var(--gold);
+}
+.cat-head-ico svg{width:26px;height:26px}
+.cat-head-txt{min-width:0}
+.cat-head-txt h1{font-size:22px;font-weight:900;color:var(--gold);line-height:1.3}
+.cat-head-txt p{font-size:12px;color:var(--dim);margin-top:2px}
+.cat-chips-switch{margin-top:16px;display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.cat-chips-switch::-webkit-scrollbar{display:none}
+.cat-chips-switch .cat-chip{flex:0 0 auto;padding:9px 14px;border-radius:999px}
+.cat-chips-switch .cat-chip small{display:none}
+.cat-chip.is-on{border-color:var(--gold);background:rgba(212,175,55,.14)}
+.cat-chip.is-on b{color:var(--gold)}
+
+/* products */
+.cat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
 .cat-p{
   background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
   overflow:hidden;display:flex;flex-direction:column;
   transition:.18s ease;
 }
 .cat-p:hover{border-color:rgba(212,175,55,.45);transform:translateY(-2px)}
-.cat-p-media{position:relative;display:block;background:#101012;aspect-ratio:4/3}
-.cat-p-media img{width:100%;height:100%;object-fit:cover}
+.cat-p-media{position:relative;display:flex;align-items:center;justify-content:center;background:#0E0E10;overflow:hidden}
+/* the photo keeps its own shape (Hassan shoots appliances upright) but never eats a whole screen */
+.cat-p-media img{display:block;width:auto;max-width:100%;height:auto;max-height:480px}
 .cat-p-media .cond-badge{position:absolute;top:10px;inset-inline-start:10px}
 .cat-p-body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:6px;flex:1}
 .cat-p-meta{font-size:11px;color:var(--gold);font-weight:700}
@@ -250,10 +285,15 @@ svg{width:18px;height:18px;flex:0 0 auto}
   a{text-decoration:none}
 }
 
+@media (min-width:560px){
+  .cat-entries{grid-template-columns:1fr 1fr}
+}
+
 @media (max-width:520px){
   .cat-bar-actions .cbtn-ghost{display:none}
   .cat-brand-txt small{display:none}
-  .cat-grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+  /* one card per row at phone width: a card never sits beside an empty column */
+  .cat-grid{grid-template-columns:1fr;gap:12px}
   .cat-p-name{font-size:13px}
   .cat-p-price b{font-size:15px}
   .cat-p-desc{display:none}

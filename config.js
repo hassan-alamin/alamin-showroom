@@ -85,7 +85,8 @@ module.exports = {
 
   // ---------- الأقسام ----------
   categories: [
-    { id: "fridges", name: "تلاجات",      icon: "fridge", desc: "نوفروست وعادي" },
+    { id: "fridges", name: "تلاجات",      icon: "fridge",  desc: "نوفروست وعادي" },
+    { id: "freezers", name: "فريزرات",    icon: "freezer", desc: "صندوق أو أدراج" },
     { id: "washers", name: "غسالات",      icon: "washer", desc: "أوتوماتيك وفوق أوتوماتيك" },
     { id: "ac",      name: "تكييفات",     icon: "ac",     desc: "سبليت بارد وساخن" },
     { id: "cookers", name: "بوتاجازات",   icon: "cooker", desc: "4 و5 شعلة" },
