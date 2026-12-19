@@ -203,7 +203,7 @@ function productCard(p) {
       <span class="cond-badge cond-${condTone(p.condition)}">${esc(condName(p.condition))}</span>
     </a>
     <div class="cat-p-body">
-      <span class="cat-p-meta">${esc(cat.name)}${p.brand ? " · " + esc(p.brand) : ""}</span>
+      <span class="cat-p-meta">${esc([cat.name, p.brand, p.model].filter(Boolean).join(" · "))}</span>
       <a class="cat-p-name" href="/product/${p.id}">${esc(p.name)}</a>
       <div class="cat-p-price">
         <b>${money(p.price)}</b>

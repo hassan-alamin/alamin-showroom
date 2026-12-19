@@ -29,17 +29,17 @@ const PNG = Buffer.from(
   "base64"
 );
 
-function multipart(fields, file) {
+function multipart(fields, file, fieldName = "image") {
   const boundary = "----smoke" + Math.random().toString(16).slice(2);
   const parts = [];
   for (const [k, v] of Object.entries(fields)) {
     parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`));
   }
-  if (file) {
+  for (const f of (file ? (Array.isArray(file) ? file : [file]) : [])) {
     parts.push(Buffer.from(
-      `--${boundary}\r\nContent-Disposition: form-data; name="image"; filename="${file.filename}"\r\n` +
-      `Content-Type: ${file.contentType}\r\n\r\n`));
-    parts.push(file.buffer);
+      `--${boundary}\r\nContent-Disposition: form-data; name="${fieldName}"; filename="${f.filename}"\r\n` +
+      `Content-Type: ${f.contentType}\r\n\r\n`));
+    parts.push(f.buffer);
     parts.push(Buffer.from("\r\n"));
   }
   parts.push(Buffer.from(`--${boundary}--\r\n`));
@@ -132,6 +132,32 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   check("product page 200", r.status === 200);
   check("product page shows specs", r.text.includes("السعة") && r.text.includes("14 قدم"));
   check("product page has WhatsApp CTA", r.text.includes("wa.me/201009332271"));
+
+  /* ---------------- gallery, model, market price ----------------
+     A product carries its photos in order (photos jsonb), a model code, and the
+     market price as old_price shown crossed out above the showroom price. */
+  console.log("\nGallery + model");
+  const arr = (v) => (Array.isArray(v) ? v : JSON.parse(v || "[]"));
+  await db.q(
+    `INSERT INTO products (name, category, brand, price, old_price, condition, description, specs, model, image, photos, visible)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,true)`,
+    ["تلاجة جاليري", "fridges", "", 10000, 13000, "فرز أول", "", "320 لتر · نوفروست", "GAL-320",
+     "/img/fridge-14.svg",
+     JSON.stringify(["/img/fridge-14.svg", "/img/fridge-12.svg", "/img/washer-8.svg"])]);
+  const gRow = await db.get("SELECT * FROM products WHERE name = $1", ["تلاجة جاليري"]);
+  check("photos column keeps the order", arr(gRow.photos).length === 3 && arr(gRow.photos)[0] === "/img/fridge-14.svg", JSON.stringify(gRow.photos));
+  const gp = await req(port, "GET", "/product/" + gRow.id);
+  check("product page shows a thumbnail per photo", (gp.text.match(/class="thumb/g) || []).length === 3, String((gp.text.match(/class="thumb/g) || []).length));
+  check("the first photo is the gallery cover", gp.text.includes('id="product-photo-main" src="/img/fridge-14.svg"'));
+  check("every photo has its own thumbnail", gp.text.includes('data-photo="/img/washer-8.svg"'));
+  check("product page shows the model", gp.text.includes("GAL-320"));
+  check("market price is crossed out above the showroom price", /<s>13,000 ج.م<\/s>/.test(gp.text));
+  const gc = await req(port, "GET", "/catalog?cat=fridges");
+  check("catalog card shows the model", gc.text.includes("GAL-320"));
+  check("catalog card shows the market price crossed out", /<s>13,000 ج.م<\/s>/.test(gc.text));
+  const gl = await req(port, "GET", "/products?cat=fridges");
+  check("storefront card shows the market price crossed out", /class="p-old">13,000 ج.م/.test(gl.text));
+  await db.q("DELETE FROM products WHERE name = $1", ["تلاجة جاليري"]);
 
   check("product 404 for unknown id", (await req(port, "GET", "/product/9999")).status === 404);
   check("product 404 for non-numeric id", (await req(port, "GET", "/product/abc")).status === 404);
@@ -323,6 +349,8 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   check("admin list shows products", r.text.includes("تلاجة 14 قدم") && r.text.includes("تعديل"));
   const adminNew = await req(port, "GET", "/admin/products/new", { cookie });
   check("admin product form offers the فريزرات category", adminNew.text.includes('value="freezers"'), String(adminNew.status));
+  check("admin product form takes several photos", adminNew.text.includes('name="photos"') && adminNew.text.includes("multiple"), "no multi upload");
+  check("admin product form has a model field", adminNew.text.includes('name="model"'), "no model field");
 
   /* ---------------- admin CRUD ---------------- */
   console.log("\nAdmin CRUD");
@@ -333,6 +361,27 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   let mp = multipart(base, { filename: "a.png", contentType: "image/png", buffer: PNG });
   r = await req(port, "POST", "/admin/products", { body: mp.body, headers: { "content-type": mp.contentType }, cookie });
   check("create product 303 to /admin", r.status === 303 && r.location === "/admin", `${r.status} ${r.location}`);
+
+  /* a gallery through the admin form: the chosen order is the gallery order */
+  const two = multipart({ ...base, name: "بوتاجاز بصورتين", model: "MOD-2" },
+    [{ filename: "p1.png", contentType: "image/png", buffer: PNG },
+     { filename: "p2.png", contentType: "image/png", buffer: PNG }], "photos");
+  r = await req(port, "POST", "/admin/products", { body: two.body, headers: { "content-type": two.contentType }, cookie });
+  const twoRow = await db.get("SELECT * FROM products WHERE name = $1", ["بوتاجاز بصورتين"]);
+  check("admin: two uploaded photos are stored in order",
+    !!twoRow && arr(twoRow.photos).length === 2 && twoRow.image === arr(twoRow.photos)[0], twoRow && JSON.stringify(twoRow.photos));
+  check("admin: the model is saved", !!twoRow && twoRow.model === "MOD-2", twoRow && twoRow.model);
+  const twoPage = await req(port, "GET", "/product/" + twoRow.id);
+  check("admin: the new product page shows both photos", (twoPage.text.match(/class="thumb/g) || []).length === 2, String((twoPage.text.match(/class="thumb/g) || []).length));
+
+  const dropOne = multipart({ ...base, name: "بوتاجاز بصورتين", model: "MOD-2", remove_photo: arr(twoRow.photos)[1] },
+    { filename: "p3.png", contentType: "image/png", buffer: PNG }, "photos");
+  await req(port, "POST", "/admin/products/" + twoRow.id, { body: dropOne.body, headers: { "content-type": dropOne.contentType }, cookie });
+  const afterDrop = await db.get("SELECT * FROM products WHERE id = $1", [twoRow.id]);
+  check("admin: removing one photo keeps the first and appends the new one",
+    arr(afterDrop.photos).length === 2 && arr(afterDrop.photos)[0] === arr(twoRow.photos)[0] && arr(afterDrop.photos)[1] !== arr(twoRow.photos)[1],
+    JSON.stringify(afterDrop.photos));
+  await db.q("DELETE FROM products WHERE id = $1", [twoRow.id]);
 
   /* Post-redirect-get: the confirmation rides in the signed session, not in the
      URL, and it shows once. */
@@ -370,16 +419,21 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   check("edit with new image 303", r.status === 303, String(r.status));
   const edited = await db.get("SELECT * FROM products WHERE id = $1", [created.id]);
   check("name updated", edited.name === "بوتاجاز 5 شعلة - معدل", edited.name);
-  check("image replaced", edited.image !== firstImage && edited.image.startsWith("/uploads/"));
-  check("old image removed from disk", !fs.existsSync(path.join(uploadsDir, path.basename(firstImage))));
-  check("new image on disk", fs.existsSync(path.join(uploadsDir, path.basename(edited.image))));
-  const secondImage = edited.image;
+  /* a photo added on edit joins the gallery; it never silently replaces the cover */
+  check("a new photo is added to the gallery", arr(edited.photos).length === 2 && edited.image === firstImage,
+    JSON.stringify(edited.photos));
+  check("the cover is still on disk", fs.existsSync(path.join(uploadsDir, path.basename(firstImage))));
+  const secondImage = arr(edited.photos)[1];
+  check("the added photo is on disk", !!secondImage && fs.existsSync(path.join(uploadsDir, path.basename(secondImage))), secondImage);
 
-  mp = multipart({ ...base, name: "بوتاجاز 5 شعلة - معدل", remove_image: "1" });
+  /* removing the cover promotes the next photo instead of leaving the product blind */
+  mp = multipart({ ...base, name: "بوتاجاز 5 شعلة - معدل", remove_photo: firstImage });
   r = await req(port, "POST", "/admin/products/" + created.id, { body: mp.body, headers: { "content-type": mp.contentType }, cookie });
   const cleared = await db.get("SELECT * FROM products WHERE id = $1", [created.id]);
-  check("remove_image clears the column", r.status === 303 && cleared.image === "", `status ${r.status} image "${cleared.image}"`);
-  check("removed image file deleted", !fs.existsSync(path.join(uploadsDir, path.basename(secondImage))));
+  check("remove_photo drops the cover and the next photo becomes it",
+    r.status === 303 && arr(cleared.photos).length === 1 && cleared.image === secondImage,
+    `status ${r.status} photos ${JSON.stringify(cleared.photos)}`);
+  check("removed image file deleted", !fs.existsSync(path.join(uploadsDir, path.basename(firstImage))));
 
   r = await req(port, "POST", `/admin/products/${created.id}/toggle`, { ...form({}, cookie) });
   check("toggle 303", r.status === 303);

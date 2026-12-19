@@ -1,6 +1,6 @@
 const config = require("../config");
 const R = require("../lib/render");
-const { esc, money, catById, waLink, condName, condClass, savePct, imgOf, icon, layout, productCard } = R;
+const { esc, money, catById, waLink, condName, condClass, savePct, imgOf, photosOf, icon, layout, productCard } = R;
 
 const S = config.site;
 const WA_GENERAL = () => waLink("السلام عليكم، عايز أستفسر عن " + S.nameFull);
@@ -202,33 +202,58 @@ function listing(products, opts) {
 }
 
 /* ============================ صفحة المنتج ============================ */
-function productPhoto(p) {
-  const source = imgOf(p);
-  const photo = `<img src="${esc(source)}" alt="${esc(p.name)}">`;
-  // A real photo gets a link (also works without JavaScript); placeholders don't.
-  if (!p.image || !/^(?:https?:\/\/|\/(?!\/))/i.test(source)) return `<div class="pdp-media">${photo}</div>`;
-  return `
-    <a id="product-photo-link" class="pdp-media" href="${esc(source)}"
-       style="display:block;cursor:zoom-in" aria-label="كبّر صورة ${esc(p.name)}">
-      ${photo}
-      <span aria-hidden="true" style="position:absolute;inset-inline-end:12px;bottom:12px;padding:4px 12px;border-radius:999px;background:#111;color:#fff;font-weight:700">كبّر الصورة</span>
-    </a>
-    <dialog id="product-photo-dialog" aria-label="صورة ${esc(p.name)}"
+/* ============================ صور المنتج ============================
+   كل جهاز معاه صور من بره ومن جوه. أول صورة هي الغلاف، وتحتها مصغرات
+   بتغيّر الصورة الكبيرة، والصورة الكبيرة بتتفتح على الشاشة كلها. */
+function productGallery(p) {
+  const photos = photosOf(p);
+  const source = photos[0] || "/img/no-image.svg";
+  const zoomable = photos.length > 0 && /^(?:https?:\/\/|\/(?!\/))/i.test(source);
+
+  const mainImg = `<img id="product-photo-main" src="${esc(source)}" alt="${esc(p.name)}">`;
+  const media = zoomable
+    ? `<a id="product-photo-link" class="pdp-media" href="${esc(source)}"
+         style="display:block;cursor:zoom-in" aria-label="كبّر صورة ${esc(p.name)}">
+        ${mainImg}
+        <span aria-hidden="true" style="position:absolute;inset-inline-end:12px;bottom:12px;padding:4px 12px;border-radius:999px;background:#111;color:#fff;font-weight:700">كبّر الصورة</span>
+      </a>`
+    : `<div class="pdp-media">${mainImg}</div>`;
+
+  const thumbs = photos.length > 1
+    ? `<div class="pdp-thumbs">${photos.map((url, i) =>
+        `<button type="button" class="thumb${i === 0 ? " is-on" : ""}" data-photo="${esc(url)}" aria-label="صورة ${i + 1} من ${photos.length}"><img src="${esc(url)}" alt="" loading="lazy"></button>`).join("")}</div>`
+    : "";
+
+  const dialog = zoomable
+    ? `<dialog id="product-photo-dialog" aria-label="صورة ${esc(p.name)}"
       style="width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;background:#111;color:#fff;padding:max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));overflow:hidden">
       <div style="height:100%;display:grid;grid-template-rows:auto minmax(0,1fr);gap:10px">
         <form method="dialog" style="justify-self:end">
           <button type="submit" autofocus class="btn btn-accent" style="min-height:44px">إغلاق الصورة <span aria-hidden="true">×</span></button>
         </form>
-        <img src="${esc(source)}" alt="${esc(p.name)}" style="width:100%;height:100%;object-fit:contain">
+        <img id="product-photo-full" src="${esc(source)}" alt="${esc(p.name)}" style="width:100%;height:100%;object-fit:contain">
       </div>
-    </dialog>`;
+    </dialog>`
+    : "";
+
+  return media + thumbs + dialog;
 }
 
 const productPhotoScript = `<script>
   (() => {
     const link = document.getElementById('product-photo-link');
     const dialog = document.getElementById('product-photo-dialog');
-    if (!link || typeof dialog?.showModal !== 'function') return;
+    const main = document.getElementById('product-photo-main');
+    const full = document.getElementById('product-photo-full');
+    const thumbs = Array.prototype.slice.call(document.querySelectorAll('[data-photo]'));
+    const show = (url) => {
+      if (main) main.src = url;
+      if (full) full.src = url;
+      if (link) link.href = url;
+      thumbs.forEach((b) => b.classList.toggle('is-on', b.getAttribute('data-photo') === url));
+    };
+    thumbs.forEach((b) => b.addEventListener('click', () => show(b.getAttribute('data-photo'))));
+    if (!link || !dialog || typeof dialog.showModal !== 'function') return;
     link.setAttribute('aria-haspopup', 'dialog');
     link.addEventListener('click', (event) => {
       if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -255,7 +280,7 @@ function product(p, related) {
   <div class="container">
     <div class="pdp">
       <div>
-        ${productPhoto(p)}
+        ${productGallery(p)}
       </div>
       <div class="pdp-info">
         <div class="pdp-meta">
@@ -277,7 +302,10 @@ function product(p, related) {
             <tr><td>الحالة</td><td>${esc(condName(p.condition))}</td></tr>
             <tr><td>القسم</td><td>${esc(cat.name)}</td></tr>
             ${p.brand ? `<tr><td>الماركة</td><td>${esc(p.brand)}</td></tr>` : ""}
-            ${specs.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}
+            ${p.model ? `<tr><td>الموديل</td><td>${esc(p.model)}</td></tr>` : ""}
+            ${specs.map(([k, v]) => v
+              ? `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`
+              : `<tr><td colspan="2">${esc(k)}</td></tr>`).join("")}
             <tr><td>الشحن</td><td>${esc(S.deliveryNote)}</td></tr>
           </table>
         </div>
@@ -544,7 +572,7 @@ function adminProducts(products, flash) {
 }
 
 function adminForm({ product, error, isNew, flash }) {
-  const p = product || { name: "", category: "fridges", brand: "", price: "", old_price: "", condition: "فرز أول", description: "", specs: "", image: "", visible: 1 };
+  const p = product || { name: "", category: "fridges", brand: "", price: "", old_price: "", condition: "فرز أول", description: "", specs: "", model: "", image: "", photos: [], visible: 1 };
   const cats = config.categories.map((c) =>
     `<option value="${c.id}"${p.category === c.id ? " selected" : ""}>${esc(c.name)}</option>`).join("");
   const conds = config.conditions.map((c) =>
@@ -577,8 +605,12 @@ function adminForm({ product, error, isNew, flash }) {
             <div class="field"><label for="old_price">السعر قبل الخصم</label>
               <input id="old_price" name="old_price" type="number" min="0" step="1" value="${esc(p.old_price || "")}" inputmode="numeric" placeholder="اختياري"></div>
           </div>
-          <div class="field"><label for="condition">الحالة *</label>
-            <select id="condition" name="condition" required>${conds}</select></div>
+          <div class="grid-2">
+            <div class="field"><label for="condition">الحالة *</label>
+              <select id="condition" name="condition" required>${conds}</select></div>
+            <div class="field"><label for="model">الموديل</label>
+              <input id="model" name="model" value="${esc(p.model || "")}" maxlength="60" placeholder="مثال: SJ-58C"></div>
+          </div>
           <div class="field"><label for="description">الوصف</label>
             <textarea id="description" name="description" maxlength="1200" placeholder="تفاصيل الجهاز وحالته…">${esc(p.description || "")}</textarea></div>
           <div class="field"><label for="specs">المواصفات</label>
@@ -588,16 +620,21 @@ function adminForm({ product, error, isNew, flash }) {
       </div>
 
       <div class="form-card">
-        <h2>صورة المنتج</h2>
+        <h2>صور المنتج</h2>
+        ${!isNew && (p.photos || []).length ? `<div class="shots">
+          ${(p.photos || []).map((url, i) => `<label class="shot">
+            <img src="${esc(url)}" alt="">
+            <span><input type="checkbox" name="remove_photo" value="${esc(url)}"> شيل${i === 0 ? " (الغلاف)" : ""}</span>
+          </label>`).join("")}
+        </div>` : ""}
         <div class="upload-row">
           <div class="upload-preview"><img src="${esc(imgOf(p))}" alt="" id="preview-img"></div>
           <div class="upload-side">
             <div class="field">
-              <label for="image">${isNew ? "ارفع صورة *" : "ارفع صورة جديدة (اختياري)"}</label>
-              <input id="image" name="image" type="file" accept="image/jpeg,image/png,image/webp" ${isNew ? "required" : ""}>
-              <p class="hint">JPG أو PNG أو WEBP، أقصى حجم ${config.uploads.maxSizeMB} ميجا.</p>
+              <label for="photos">${isNew ? "ارفع صور المنتج *" : "أضف صور (اختياري)"}</label>
+              <input id="photos" name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple ${isNew ? "required" : ""}>
+              <p class="hint">من صورة لـ 12 صورة — صوّر الجهاز من بره ومن جوه. أول صورة هي اللي تظهر في الكارت والكتالوج والـ PDF. أقصى حجم للصورة ${config.uploads.maxSizeMB} ميجا.</p>
             </div>
-            ${!isNew && p.image ? `<label class="check"><input type="checkbox" name="remove_image" value="1"> شيل الصورة الحالية</label>` : ""}
           </div>
         </div>
       </div>
@@ -615,7 +652,7 @@ function adminForm({ product, error, isNew, flash }) {
       </div>
     </form>
     <script>
-      document.getElementById('image').addEventListener('change', function (e) {
+      document.getElementById('photos').addEventListener('change', function (e) {
         var f = e.target.files && e.target.files[0];
         if (f) document.getElementById('preview-img').src = URL.createObjectURL(f);
       });

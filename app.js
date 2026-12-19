@@ -59,10 +59,17 @@ function createApp({ db, storage }) {
     }
   });
 
-  const uploadOne = (req, res) =>
+  /* منتج واحد ممكن يكون معاه جاليري: لحد 12 صورة في الفورم.
+     «image» لسه مقبول كحقل صورة واحدة، عشان أي فورم قديم يفضل شغال. */
+  const PHOTO_FIELDS = [{ name: "photos", maxCount: 12 }, { name: "image", maxCount: 1 }];
+  const uploadPhotos = (req, res) =>
     new Promise((resolve, reject) => {
-      upload.single("image")(req, res, (err) => (err ? reject(err) : resolve()));
+      upload.fields(PHOTO_FIELDS)(req, res, (err) => (err ? reject(err) : resolve()));
     });
+  const filesOf = (req) => {
+    const f = (req && req.files) || {};
+    return [...(f.photos || []), ...(f.image || [])];
+  };
 
   /* ---------------- data helpers ---------------- */
   const CAT_IDS = config.categories.map((c) => c.id);
@@ -78,7 +85,9 @@ function createApp({ db, storage }) {
     if (min !== "" && Number.isFinite(Number(min))) add(Number(min), (i) => `price >= $${i}`);
     if (max !== "" && Number.isFinite(Number(max))) add(Number(max), (i) => `price <= $${i}`);
 
-    let order = "ORDER BY created_at DESC, id DESC";
+    /* الترتيب اللي المعرض بيختاره (sort_order)، وبعده الأحدث. كتالوج حسن
+       بيرجع بترتيب المصدر جوه كل قسم. */
+    let order = "ORDER BY sort_order ASC, id ASC";
     if (sort === "asc") order = "ORDER BY price ASC";
     else if (sort === "desc") order = "ORDER BY price DESC";
 
@@ -272,6 +281,7 @@ function createApp({ db, storage }) {
     const condition = String(req.body.condition || "");
     const description = String(req.body.description || "").trim().slice(0, 1200);
     const specs = String(req.body.specs || "").trim().slice(0, 1200);
+    const model = String(req.body.model || "").trim().slice(0, 60);
 
     if (name.length < 2) errors.push("اسم المنتج مطلوب.");
     if (!CAT_IDS.includes(category)) errors.push("اختار قسم صحيح.");
@@ -279,12 +289,12 @@ function createApp({ db, storage }) {
     if (oldPrice !== null && (!Number.isFinite(oldPrice) || oldPrice < 0)) errors.push("السعر قبل الخصم غلط.");
     if (!config.conditions.includes(condition)) errors.push("اختار حالة المنتج.");
 
-    return { errors, data: { name, category, brand, price, old_price: oldPrice, condition, description, specs } };
+    return { errors, data: { name, category, brand, price, old_price: oldPrice, condition, description, specs, model } };
   }
 
   app.post("/admin/products", requireAdmin, ah(async (req, res) => {
     try {
-      await uploadOne(req, res);
+      await uploadPhotos(req, res);
     } catch (err) {
       return res.status(400).send(pages.adminForm({
         isNew: true,
@@ -294,7 +304,8 @@ function createApp({ db, storage }) {
     }
 
     const { errors, data } = readProductForm(req);
-    if (!req.file) errors.push("لازم ترفع صورة للمنتج.");
+    const files = filesOf(req);
+    if (!files.length) errors.push("لازم ترفع صورة واحدة على الأقل للمنتج.");
     if (errors.length) {
       return res.status(400).send(pages.adminForm({
         isNew: true, error: errors.join(" "),
@@ -302,12 +313,17 @@ function createApp({ db, storage }) {
       }));
     }
 
-    const image = await storage.save(req.file);
+    /* كل صورة تترفع لوحدها، وترتيب الصور في الفورم هو ترتيب الجاليري،
+       وأول صورة هي الغلاف اللي بيظهر في الكارت والكتالوج والـ PDF. */
+    const photos = [];
+    for (const file of files) photos.push(await storage.save(file));
+
     await db.get(
-      `INSERT INTO products (name, category, brand, price, old_price, condition, description, specs, image, visible)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      `INSERT INTO products (name, category, brand, price, old_price, condition, description, specs, model, image, photos, visible, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,
+         (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM products)) RETURNING id`,
       [data.name, data.category, data.brand, data.price, data.old_price, data.condition,
-       data.description, data.specs, image, !!req.body.visible]
+       data.description, data.specs, data.model, photos[0] || "", JSON.stringify(photos), !!req.body.visible]
     );
     setFlash(req, "تمت إضافة المنتج");
     seeOther(res, "/admin");
@@ -325,7 +341,7 @@ function createApp({ db, storage }) {
     if (!current) return res.status(404).send(pages.notFound());
 
     try {
-      await uploadOne(req, res);
+      await uploadPhotos(req, res);
     } catch (err) {
       return res.status(400).send(pages.adminForm({ product: current, isNew: false, error: err.message }));
     }
@@ -337,20 +353,20 @@ function createApp({ db, storage }) {
       }));
     }
 
-    let image = current.image;
-    if (req.file) {
-      image = await storage.save(req.file);
-      await storage.remove(current.image);
-    } else if (req.body.remove_image) {
-      await storage.remove(current.image);
-      image = "";
-    }
+    /* الصور: اللي عليه «شيل» بيتشال من التخزين، والباقي بيفضل بترتيبه،
+       والصور الجديدة بتتضاف في الآخر. أول صورة هي الغلاف. */
+    const drop = [].concat(req.body.remove_photo || []).filter(Boolean);
+    const kept = (current.photos || []).filter((url) => !drop.includes(url));
+    const added = [];
+    for (const file of filesOf(req)) added.push(await storage.save(file));
+    const photos = [...kept, ...added];
+    for (const url of drop) await storage.remove(url);
 
     await db.q(
       `UPDATE products SET name=$1, category=$2, brand=$3, price=$4, old_price=$5, condition=$6,
-         description=$7, specs=$8, image=$9, visible=$10, updated_at=now() WHERE id=$11`,
+         description=$7, specs=$8, model=$9, image=$10, photos=$11::jsonb, visible=$12, updated_at=now() WHERE id=$13`,
       [data.name, data.category, data.brand, data.price, data.old_price, data.condition,
-       data.description, data.specs, image, !!req.body.visible, id]
+       data.description, data.specs, data.model, photos[0] || "", JSON.stringify(photos), !!req.body.visible, id]
     );
     setFlash(req, "تم حفظ التعديلات");
     seeOther(res, "/admin");
@@ -365,7 +381,7 @@ function createApp({ db, storage }) {
   app.post("/admin/products/:id/delete", requireAdmin, ah(async (req, res) => {
     const p = await getProduct(idOf(req.params.id));
     if (p) {
-      await storage.remove(p.image);
+      for (const url of p.photos || []) await storage.remove(url);
       await db.q("DELETE FROM products WHERE id = $1", [p.id]);
     }
     setFlash(req, "تم حذف المنتج");

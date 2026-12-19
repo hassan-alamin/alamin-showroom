@@ -21,12 +21,19 @@ CREATE TABLE IF NOT EXISTS products (
   condition   text NOT NULL DEFAULT 'فرز أول',
   description text NOT NULL DEFAULT '',
   specs       text NOT NULL DEFAULT '',
+  model       text NOT NULL DEFAULT '',
   image       text NOT NULL DEFAULT '',
+  photos      jsonb NOT NULL DEFAULT '[]'::jsonb,
   visible     boolean NOT NULL DEFAULT true,
   sort_order  integer NOT NULL DEFAULT 0,
   created_at  timestamptz NOT NULL DEFAULT now(),
   updated_at  timestamptz NOT NULL DEFAULT now()
 );
+
+-- A shop that already exists when this file runs gets the two columns it is
+-- missing; CREATE TABLE IF NOT EXISTS alone would leave them out.
+ALTER TABLE products ADD COLUMN IF NOT EXISTS model  text  NOT NULL DEFAULT '';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS photos jsonb NOT NULL DEFAULT '[]'::jsonb;
 
 CREATE INDEX IF NOT EXISTS products_visible_created_idx ON products (visible, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS products_category_idx        ON products (category);

@@ -18,9 +18,28 @@ const SCHEMA = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
 /* Postgres numeric comes back as a string; the shop works in numbers. */
 const num = (v) => (v === null || v === undefined ? null : Number(v));
 
+/* صور المنتج: عمود photos (jsonb) فيه الصور بالترتيب، وأول صورة هي الغلاف في
+   عمود image. صف قديم مالوش photos بيتعامل كإنه صورة واحدة من image. */
+function photoList(row) {
+  let raw = row && row.photos;
+  if (typeof raw === "string") {
+    try { raw = JSON.parse(raw); } catch (e) { raw = []; }
+  }
+  const list = Array.isArray(raw) ? raw.filter((u) => typeof u === "string" && u.trim()) : [];
+  if (!list.length && row && row.image) list.push(row.image);
+  return list;
+}
+
 function normalizeProduct(row) {
   if (!row) return row;
-  return { ...row, price: num(row.price), old_price: num(row.old_price), visible: !!row.visible };
+  return {
+    ...row,
+    price: num(row.price),
+    old_price: num(row.old_price),
+    visible: !!row.visible,
+    model: row.model || "",
+    photos: photoList(row)
+  };
 }
 
 function createDb(exec) {
@@ -132,4 +151,4 @@ function createPgDb(connectionString = process.env.DATABASE_URL) {
   return db;
 }
 
-module.exports = { createDb, createPgDb, normalizeProduct };
+module.exports = { createDb, createPgDb, normalizeProduct, photoList };
