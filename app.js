@@ -16,7 +16,6 @@ const config = require("./config");
 const { verifyPassword, requireAdmin } = require("./lib/auth");
 const pages = require("./views/pages");
 const catalogPage = require("./views/catalog");
-const { buildCatalogPdf } = require("./lib/catalog-pdf");
 const { normalizeProduct } = require("./db");
 
 /* async route handlers: pass rejections to the error middleware */
@@ -138,6 +137,9 @@ function createApp({ db, storage }) {
   }));
 
   app.get("/catalog.pdf", ah(async (req, res) => {
+    /* loaded here, not at the top of the file: a problem inside the PDF
+       renderer must cost the PDF alone, never the whole shop. */
+    const { buildCatalogPdf } = require("./lib/catalog-pdf");
     const products = await listVisible();
     const pdf = await buildCatalogPdf(products);
     const name = "كتالوج " + config.site.name + ".pdf";
