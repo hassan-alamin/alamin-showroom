@@ -109,6 +109,12 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   r = await req(port, "GET", "/products?cat=washers");
   check("category filter", r.text.includes("غسالة أوتوماتيك") && !r.text.includes("تكييف سبليت"));
 
+  /* Hassan circled the count and asked for it gone: no «N منتج» on the listing
+     either, the same as the catalog doors. */
+  const allListing = await req(port, "GET", "/products");
+  check("the products page prints no product count",
+    !/\d+\s*منتج/.test(allListing.text) && !allListing.text.includes("result-count"), "count leaked");
+
   r = await req(port, "GET", "/products?q=" + encodeURIComponent("توشيبا"));
   check("search by brand word", r.text.includes("تلاجة 14 قدم") && !r.text.includes("غسالة أوتوماتيك"));
 

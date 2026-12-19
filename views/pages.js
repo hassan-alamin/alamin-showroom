@@ -194,7 +194,6 @@ function listing(products, opts) {
       </div>
     </div>
 
-    <p class="result-count">${products.length} منتج</p>
     <div class="grid-products${view === "list" ? " list-view" : ""}" style="padding-bottom:20px">${grid}</div>
   </div>`;
 
