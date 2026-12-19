@@ -14,11 +14,9 @@
    ========================================================================== */
 const config = require("../config");
 const R = require("../lib/render");
-const { arCount } = require("../lib/pdf-text");
 
 const { esc, money, catById, waLink, condName, savePct, imgOf, icon } = R;
 const S = config.site;
-const PROD_COUNT = { one: "منتج واحد", two: "منتجان", few: "منتجات", many: "منتج" };
 
 const CAT_IDS = config.categories.map((c) => c.id);
 /* products whose category is no longer in config still get a door of their own */
@@ -145,7 +143,7 @@ function categoriesSection(products) {
         <small>${esc(c.desc)}</small>
       </span>
       <span class="cat-entry-side">
-        <span class="cat-entry-count">${c.count ? arCount(c.count, PROD_COUNT) : "اسأل على واتساب"}</span>
+        ${c.count ? "" : `<span class="cat-entry-count">اسأل على واتساب</span>`}
         ${icon("arrow")}
       </span>
     </a>`).join("");
@@ -276,7 +274,7 @@ function categoryPage(products, catId, { base = "" } = {}) {
           <span class="cat-head-ico">${icon(cat.icon)}</span>
           <div class="cat-head-txt">
             <h1>${esc(cat.name)}</h1>
-            <p>${esc(cat.desc)} · ${items.length ? arCount(items.length, PROD_COUNT) : "مفيش معروض دلوقتي"}</p>
+            <p>${esc(cat.desc)}</p>
           </div>
         </div>
         <div class="cat-chips cat-chips-switch">${chips}</div>

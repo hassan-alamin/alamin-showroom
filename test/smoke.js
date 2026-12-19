@@ -158,12 +158,17 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   for (const c of config.categories) {
     check(`catalog has a door for ${c.name}`, r.text.includes(`href="/catalog?cat=${c.id}"`), c.id);
   }
+  /* Hassan circled the count and asked for it gone: a door shows the description,
+     and only an empty category says anything else (اسأل على واتساب). */
+  check("catalog doors show no product count", !r.text.includes("منتج واحد") && !r.text.includes("منتجان"), "count leaked");
+  check("an empty category door says اسأل على واتساب", (r.text.match(/اسأل على واتساب/g) || []).length >= 1);
 
   const fridges = await req(port, "GET", "/catalog?cat=fridges");
   check("GET /catalog?cat=fridges 200", fridges.status === 200, String(fridges.status));
   check("the fridges door shows the fridges", fridges.text.includes("تلاجة 14 قدم"));
   check("the fridges door leaves the other categories out", !fridges.text.includes("تكييف سبليت"));
   check("the fridges door is titled with its category", fridges.text.includes("<h1>تلاجات</h1>"));
+  check("the category header shows no product count", !fridges.text.includes("منتج واحد"), "count leaked");
   check("catalog shows a condition badge", fridges.text.includes("فرز أول"));
   check("catalog shows the discount", fridges.text.includes("وفّر 16%"));
 
