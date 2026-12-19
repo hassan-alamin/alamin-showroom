@@ -202,6 +202,43 @@ function listing(products, opts) {
 }
 
 /* ============================ صفحة المنتج ============================ */
+function productPhoto(p) {
+  const source = imgOf(p);
+  const photo = `<img src="${esc(source)}" alt="${esc(p.name)}">`;
+  // A real photo gets a link (also works without JavaScript); placeholders don't.
+  if (!p.image || !/^(?:https?:\/\/|\/(?!\/))/i.test(source)) return `<div class="pdp-media">${photo}</div>`;
+  return `
+    <a id="product-photo-link" class="pdp-media" href="${esc(source)}"
+       style="display:block;cursor:zoom-in" aria-label="كبّر صورة ${esc(p.name)}">
+      ${photo}
+      <span aria-hidden="true" style="position:absolute;inset-inline-end:12px;bottom:12px;padding:4px 12px;border-radius:999px;background:#111;color:#fff;font-weight:700">كبّر الصورة</span>
+    </a>
+    <dialog id="product-photo-dialog" aria-label="صورة ${esc(p.name)}"
+      style="width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;background:#111;color:#fff;padding:max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));overflow:hidden">
+      <div style="height:100%;display:grid;grid-template-rows:auto minmax(0,1fr);gap:10px">
+        <form method="dialog" style="justify-self:end">
+          <button type="submit" autofocus class="btn btn-accent" style="min-height:44px">إغلاق الصورة <span aria-hidden="true">×</span></button>
+        </form>
+        <img src="${esc(source)}" alt="${esc(p.name)}" style="width:100%;height:100%;object-fit:contain">
+      </div>
+    </dialog>`;
+}
+
+const productPhotoScript = `<script>
+  (() => {
+    const link = document.getElementById('product-photo-link');
+    const dialog = document.getElementById('product-photo-dialog');
+    if (!link || typeof dialog?.showModal !== 'function') return;
+    link.setAttribute('aria-haspopup', 'dialog');
+    link.addEventListener('click', (event) => {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      if (!dialog.open) dialog.showModal();
+    });
+    dialog.addEventListener('close', () => link.focus({ preventScroll: true }));
+  })();
+</script>`;
+
 function product(p, related) {
   const cat = catById(p.category);
   const save = savePct(p);
@@ -218,7 +255,7 @@ function product(p, related) {
   <div class="container">
     <div class="pdp">
       <div>
-        <div class="pdp-media"><img src="${esc(imgOf(p))}" alt="${esc(p.name)}"></div>
+        ${productPhoto(p)}
       </div>
       <div class="pdp-info">
         <div class="pdp-meta">
@@ -276,7 +313,7 @@ function product(p, related) {
     </div>
   </section>` : ""}`;
 
-  return layout({ title: `${p.name} — ${S.nameFull}`, page: "product", body, activeCat: p.category });
+  return layout({ title: `${p.name} — ${S.nameFull}`, page: "product", body, activeCat: p.category, scripts: productPhotoScript });
 }
 
 /* ============================ السلة ============================ */
