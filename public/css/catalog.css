@@ -136,20 +136,6 @@ svg{width:18px;height:18px;flex:0 0 auto}
 .cat-chip b{display:block;color:var(--gold-2);font-size:13.5px;font-weight:800}
 .cat-chip small{display:block;color:var(--dim);font-size:11px}
 
-/* offers */
-.cat-offers{margin-top:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
-.cat-offer{
-  background:var(--card-2);border:1px solid var(--line);border-radius:14px;padding:14px 16px;
-  border-inline-end:3px solid var(--gold);
-}
-.cat-offer-tag{
-  display:inline-block;font-size:10.5px;font-weight:800;color:var(--gold-2);
-  background:rgba(212,175,55,.12);border:1px solid rgba(212,175,55,.3);
-  padding:2px 9px;border-radius:999px;margin-bottom:6px;
-}
-.cat-offer b{display:block;font-size:14px;font-weight:800}
-.cat-offer span:last-child{display:block;color:var(--muted);font-size:12px;margin-top:2px}
-
 /* conditions */
 .cat-conds{margin-top:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
 .cat-cond{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
@@ -160,13 +146,6 @@ svg{width:18px;height:18px;flex:0 0 auto}
 .cond-first{background:var(--gold);color:#22180A}
 .cond-second{background:#3A2E52;color:#DCCBF7}
 .cond-zero{background:#4A2420;color:#F7CFC6}
-
-.cat-note{
-  margin-top:14px;background:var(--card-2);border:1px solid var(--line);
-  border-radius:14px;padding:14px 16px;
-}
-.cat-note b{color:var(--gold);font-size:13.5px}
-.cat-note p{margin-top:4px;color:var(--muted);font-size:12.5px}
 
 /* categories — every category is a door into its own products */
 .cat-entries{margin-top:16px;display:grid;grid-template-columns:1fr;gap:10px}

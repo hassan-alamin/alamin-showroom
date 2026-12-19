@@ -10,7 +10,7 @@
    التلاجات تظهر له التلاجات، واللي يفتح البوتاجازات يلاقي البوتاجازات».
 
    The shop's own facts (name, tagline, branches, phones, hours, shipping note,
-   categories, conditions, offers) all come from config.js.
+   categories, conditions) all come from config.js.
    ========================================================================== */
 const config = require("../config");
 const R = require("../lib/render");
@@ -156,23 +156,6 @@ function categoriesSection(products) {
   </section>`;
 }
 
-function offersSection() {
-  const offers = (S.offers || []).filter(Boolean);
-  if (!offers.length) return "";
-  const cards = offers.map((o) => `
-    <div class="cat-offer">
-      <span class="cat-offer-tag">${esc(o.tag)}</span>
-      <b>${esc(o.title)}</b>
-      <span>${esc(o.text)}</span>
-    </div>`).join("");
-  return `<section class="cat-section">
-    <div class="cat-wrap">
-      <h2 class="cat-h2">عروض المعرض</h2>
-      <div class="cat-offers">${cards}</div>
-    </div>
-  </section>`;
-}
-
 function conditionsSection() {
   const cards = config.conditions.map((c) => `
     <div class="cat-cond">
@@ -184,10 +167,6 @@ function conditionsSection() {
       <h2 class="cat-h2">حالات الأجهزة</h2>
       <p class="cat-sub">كل جهاز بنكتب حالته بوضوح، والسعر بيتحدد على حسب الحالة والملاحظات.</p>
       <div class="cat-conds">${cards}</div>
-      <div class="cat-note">
-        <b>ليه الأسعار مختلفة؟</b>
-        <p>نفس الجهاز ممكن يكون فرز أول أو فرز تاني أو كسر زيرو، وكل حالة سعرها مختلف. السعر المكتوب هو سعر المعرض، والتأكيد النهائي على واتساب مع التوصيل.</p>
-      </div>
     </div>
   </section>`;
 }
@@ -447,7 +426,6 @@ function catalog(products, { base = "", cat = "" } = {}) {
       </div>
     </div>
     ${categoriesSection(products)}
-    ${offersSection()}
     ${conditionsSection()}
     ${branchesSection()}`;
 

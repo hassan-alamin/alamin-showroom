@@ -175,6 +175,10 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   check("catalog doors show no product count", !r.text.includes("منتج واحد") && !r.text.includes("منتجان"), "count leaked");
   check("an empty category door says اسأل على واتساب", (r.text.match(/اسأل على واتساب/g) || []).length >= 1);
 
+  /* the owner had these two blocks taken out of the catalog for good */
+  check("catalog has no عروض المعرض block", !r.text.includes("عروض المعرض"));
+  check("catalog has no price-comparison note", !r.text.includes("ليه الأسعار مختلفة"));
+
   const fridges = await req(port, "GET", "/catalog?cat=fridges");
   check("GET /catalog?cat=fridges 200", fridges.status === 200, String(fridges.status));
   check("the fridges door shows the fridges", fridges.text.includes("تلاجة 14 قدم"));
