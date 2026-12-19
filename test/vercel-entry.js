@@ -176,13 +176,16 @@ const cookieFrom = (setCookies) => setCookies.map((c) => c.split(";")[0]).join("
   /* ---------------- admin ---------------- */
   console.log("\nAdmin");
   r = await req(port, "GET", "/admin");
-  check("logged-out /admin redirects to login", r.status === 302 && r.location === "/admin/login", `${r.status} ${r.location}`);
+  check("logged-out /admin redirects to login", r.status === 303 && r.location === "/admin/login", `${r.status} ${r.location}`);
+
+  r = await req(port, "POST", "/admin/login", form({}));
+  check("empty login form shows the form, not an error", r.status === 200 && r.text.includes("دخول"), String(r.status));
 
   r = await req(port, "POST", "/admin/login", form({ username: "admin", password: "wrong" }));
   check("wrong password 401", r.status === 401, String(r.status));
 
   r = await req(port, "POST", "/admin/login", form({ username: "admin", password: "VercelTest123" }));
-  check("correct password redirects", r.status === 302 && r.location === "/admin", `${r.status} ${r.location}`);
+  check("correct password redirects", r.status === 303 && r.location === "/admin", `${r.status} ${r.location}`);
   const cookie = cookieFrom(r.setCookie);
   check("cookie is Secure + HttpOnly over https", r.setCookie.length === 2 && /Secure/i.test(r.setCookie[0]) && /HttpOnly/i.test(r.setCookie[0]), JSON.stringify(r.setCookie));
 
@@ -196,7 +199,27 @@ const cookieFrom = (setCookies) => setCookies.map((c) => c.split(";")[0]).join("
     old_price: "15000", condition: "فرز تاني", description: "بوتاجاز 5 شعلة", specs: "الشعلات: 5", visible: "1" };
   let mp = multipart(base, { filename: "a.png", contentType: "image/png", buffer: PNG });
   r = await req(port, "POST", "/admin/products", { body: mp.body, headers: { "content-type": mp.contentType }, cookie });
-  check("create product 302", r.status === 302 && r.location.startsWith("/admin?ok="), `${r.status} ${r.location}`);
+  check("create product 303 to /admin", r.status === 303 && r.location === "/admin", `${r.status} ${r.location}`);
+
+  /* The confirmation comes from the session, once. */
+  const flashCookie = r.setCookie.length ? cookieFrom(r.setCookie) : cookie;
+  let dash = await req(port, "GET", r.location, { cookie: flashCookie });
+  check("panel shows the save confirmation", dash.status === 200 && dash.text.includes("تمت إضافة المنتج"), String(dash.status));
+  const c2 = dash.setCookie.length ? cookieFrom(dash.setCookie) : cookie;
+  dash = await req(port, "GET", "/admin", { cookie: c2 });
+  check("confirmation is gone on the next page load", dash.status === 200 && !dash.text.includes("تمت إضافة المنتج"), String(dash.status));
+
+  /* Vercel answers the app's redirect as a 307, so the browser repeats the POST
+     at /admin. That has to render the panel, not the 404 page. */
+  dash = await req(port, "POST", "/admin", { ...form({}, cookie) });
+  check("POST repeated at /admin renders the panel, not the 404 page",
+    dash.status === 200 && dash.text.includes("المنتجات") && !dash.text.includes("الصفحة مش موجودة"), String(dash.status));
+
+  /* The repeated body is a real upload: the answer must wait for it and still
+     render the panel. */
+  const again = multipart({ ...base, name: "مكرر" }, { filename: "d.png", contentType: "image/png", buffer: PNG });
+  dash = await req(port, "POST", "/admin", { body: again.body, headers: { "content-type": again.contentType }, cookie });
+  check("repeated upload POST at /admin answers the panel", dash.status === 200 && dash.text.includes("المنتجات"), String(dash.status));
   const created = await pgliteDb.get("SELECT * FROM products WHERE name = $1", ["بوتاجاز 5 شعلة"]);
   check("row created", !!created);
   check("image stored through Supabase driver", !!created && created.image.startsWith(`${process.env.SUPABASE_URL}/storage/v1/object/public/product-images/`), created && created.image);
@@ -212,7 +235,7 @@ const cookieFrom = (setCookies) => setCookies.map((c) => c.split(";")[0]).join("
   check("over-4MB upload rejected with 400", r.status === 400, String(r.status));
 
   r = await req(port, "POST", `/admin/products/${created.id}/delete`, form({}, cookie));
-  check("delete 302", r.status === 302);
+  check("delete 303", r.status === 303);
 
   /* ---------------- warm instance keeps its boot ---------------- */
   console.log("\nWarm instance");

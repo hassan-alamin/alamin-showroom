@@ -20,6 +20,13 @@ const { normalizeProduct } = require("./db");
 /* async route handlers: pass rejections to the error middleware */
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
+/* Every redirect in this app follows a request, so it is a 303 See Other: the
+   client must fetch the target with GET, whatever method it just used. A plain
+   302 leaves that to the client, and an edge that hands it back as 307 (Vercel
+   does) makes the browser repeat the POST at the new address — which is what
+   used to land on the 404 page after every save in the admin. */
+const seeOther = (res, url) => res.redirect(303, url);
+
 /* /product/abc and /admin/products/abc/edit used to be a 404; keep it that way */
 const idOf = (raw) => {
   const n = Number(raw);
@@ -123,6 +130,20 @@ function createApp({ db, storage }) {
   /* Render pings this; it must not depend on the database. */
   app.get("/healthz", (req, res) => res.type("text/plain").send("ok"));
 
+  /* ---------------- admin flash ----------------
+     A one-shot confirmation for the admin panel. It rides in the signed session
+     cookie instead of the URL, so the address bar stays clean, a refresh does
+     not repeat it, and nothing depends on how a redirect is followed. */
+  const setFlash = (req, message) => {
+    req.session = { ...req.session, flash: message };
+  };
+
+  const takeFlash = (req) => {
+    const message = req.session && typeof req.session.flash === "string" ? req.session.flash : "";
+    if (message) req.session = { ...req.session, flash: "" };
+    return message;
+  };
+
   /* ---------------- admin auth ---------------- */
   const attempts = new Map();
   function tooManyAttempts(ip) {
@@ -138,7 +159,7 @@ function createApp({ db, storage }) {
   }
 
   app.get("/admin/login", (req, res) => {
-    if (req.session && req.session.adminId) return res.redirect("/admin");
+    if (req.session && req.session.adminId) return seeOther(res, "/admin");
     res.send(pages.adminLogin({}));
   });
 
@@ -149,6 +170,12 @@ function createApp({ db, storage }) {
     }
     const username = String(req.body.username || "").trim();
     const password = String(req.body.password || "");
+
+    /* A POST with no credentials at all is not a login attempt: it is what a
+       client sends here when a method-preserving redirect lands on this route
+       (log out, or a save whose session had expired). Show the form instead of
+       an error, and don't count it against the rate limit. */
+    if (!username && !password) return res.send(pages.adminLogin({}));
     const admin = await db.get("SELECT * FROM admins WHERE username = $1", [username]);
     if (!admin || !verifyPassword(password, admin.password_hash)) {
       noteAttempt(ip);
@@ -157,19 +184,48 @@ function createApp({ db, storage }) {
     attempts.delete(ip);
     req.session.adminId = admin.id;
     req.session.username = admin.username;
-    res.redirect("/admin");
+    seeOther(res, "/admin");
   }));
 
   app.post("/admin/logout", (req, res) => {
     req.session = null;
-    res.redirect("/admin/login");
+    seeOther(res, "/admin/login");
   });
 
   /* ---------------- admin: products ---------------- */
-  app.get("/admin", requireAdmin, ah(async (req, res) => {
+  const adminDashboard = ah(async (req, res) => {
     const products = (await db.all("SELECT * FROM products ORDER BY created_at DESC, id DESC")).map(normalizeProduct);
-    res.send(pages.adminProducts(products, req.query.ok ? String(req.query.ok) : ""));
-  }));
+    res.send(pages.adminProducts(products, takeFlash(req)));
+  });
+
+  app.get("/admin", requireAdmin, adminDashboard);
+
+  /* The panel also answers POST. A client that follows a method-preserving
+     redirect (307/308) sends the form again to this address instead of a GET;
+     rendering the panel here means that repeat lands on the panel rather than
+     the 404 page. Nothing on this route changes state, so repeating it is
+     harmless, and with a normal 303 the browser never gets here at all.
+
+     The answer waits for the repeated body to finish arriving, so a repeated
+     image upload isn't cut off by a response sent mid-upload. */
+  const afterBody = (fn) => (req, res, next) => {
+    if (req.complete || req.readableEnded) return fn(req, res, next);
+    let done = false;
+    const run = () => {
+      if (done) return;
+      done = true;
+      req.removeListener("end", run);
+      req.removeListener("close", run);
+      req.removeListener("error", run);
+      fn(req, res, next);
+    };
+    req.on("end", run);
+    req.on("close", run);
+    req.on("error", run);
+    req.resume();
+  };
+
+  app.post("/admin", requireAdmin, afterBody(adminDashboard));
 
   app.get("/admin/products/new", requireAdmin, (req, res) => {
     res.send(pages.adminForm({ isNew: true }));
@@ -223,7 +279,8 @@ function createApp({ db, storage }) {
       [data.name, data.category, data.brand, data.price, data.old_price, data.condition,
        data.description, data.specs, image, !!req.body.visible]
     );
-    res.redirect("/admin?ok=" + encodeURIComponent("تمت إضافة المنتج"));
+    setFlash(req, "تمت إضافة المنتج");
+    seeOther(res, "/admin");
   }));
 
   app.get("/admin/products/:id/edit", requireAdmin, ah(async (req, res) => {
@@ -265,13 +322,14 @@ function createApp({ db, storage }) {
       [data.name, data.category, data.brand, data.price, data.old_price, data.condition,
        data.description, data.specs, image, !!req.body.visible, id]
     );
-    res.redirect("/admin?ok=" + encodeURIComponent("تم حفظ التعديلات"));
+    setFlash(req, "تم حفظ التعديلات");
+    seeOther(res, "/admin");
   }));
 
   app.post("/admin/products/:id/toggle", requireAdmin, ah(async (req, res) => {
     const id = idOf(req.params.id);
     if (id) await db.q("UPDATE products SET visible = NOT visible WHERE id = $1", [id]);
-    res.redirect("/admin");
+    seeOther(res, "/admin");
   }));
 
   app.post("/admin/products/:id/delete", requireAdmin, ah(async (req, res) => {
@@ -280,7 +338,8 @@ function createApp({ db, storage }) {
       await storage.remove(p.image);
       await db.q("DELETE FROM products WHERE id = $1", [p.id]);
     }
-    res.redirect("/admin?ok=" + encodeURIComponent("تم حذف المنتج"));
+    setFlash(req, "تم حذف المنتج");
+    seeOther(res, "/admin");
   }));
 
   /* ---------------- errors ---------------- */

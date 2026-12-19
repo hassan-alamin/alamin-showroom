@@ -145,14 +145,17 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   /* ---------------- admin auth ---------------- */
   console.log("\nAdmin auth");
   r = await req(port, "GET", "/admin");
-  check("logged-out /admin redirects to login", r.status === 302 && r.location === "/admin/login", `${r.status} ${r.location}`);
+  check("logged-out /admin redirects to login", r.status === 303 && r.location === "/admin/login", `${r.status} ${r.location}`);
   check("login page 200", (await req(port, "GET", "/admin/login")).status === 200);
+
+  r = await req(port, "POST", "/admin/login", form({}));
+  check("empty login form shows the form, not an error", r.status === 200 && r.text.includes("دخول"), String(r.status));
 
   r = await req(port, "POST", "/admin/login", form({ username: "admin", password: "wrong" }));
   check("wrong password 401", r.status === 401);
 
   r = await req(port, "POST", "/admin/login", form({ username: "admin", password: "SmokeTest123" }));
-  check("correct password redirects to /admin", r.status === 302 && r.location === "/admin", `${r.status} ${r.location}`);
+  check("correct password redirects to /admin", r.status === 303 && r.location === "/admin", `${r.status} ${r.location}`);
   const cookie = cookieFrom(r.setCookie);
   check("session cookie is httpOnly + signed pair", r.setCookie.length === 2 && /HttpOnly/i.test(r.setCookie[0]), JSON.stringify(r.setCookie));
 
@@ -168,7 +171,29 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
 
   let mp = multipart(base, { filename: "a.png", contentType: "image/png", buffer: PNG });
   r = await req(port, "POST", "/admin/products", { body: mp.body, headers: { "content-type": mp.contentType }, cookie });
-  check("create product 302", r.status === 302 && r.location.startsWith("/admin?ok="), `${r.status} ${r.location}`);
+  check("create product 303 to /admin", r.status === 303 && r.location === "/admin", `${r.status} ${r.location}`);
+
+  /* Post-redirect-get: the confirmation rides in the signed session, not in the
+     URL, and it shows once. */
+  const flashCookie = r.setCookie.length ? cookieFrom(r.setCookie) : cookie;
+  let dash = await req(port, "GET", r.location, { cookie: flashCookie });
+  check("panel shows the save confirmation", dash.status === 200 && dash.text.includes("تمت إضافة المنتج"), String(dash.status));
+  const c2 = dash.setCookie.length ? cookieFrom(dash.setCookie) : cookie;
+  dash = await req(port, "GET", "/admin", { cookie: c2 });
+  check("confirmation is gone on the next page load", dash.status === 200 && !dash.text.includes("تمت إضافة المنتج"), String(dash.status));
+
+  /* An edge that hands the redirect back as a method-preserving 307 makes the
+     browser repeat the POST at /admin. That must render the panel, not the 404
+     page that used to appear after every save. */
+  dash = await req(port, "POST", "/admin", { ...form({}, cookie) });
+  check("POST repeated at /admin renders the panel, not the 404 page",
+    dash.status === 200 && dash.text.includes("المنتجات") && !dash.text.includes("الصفحة مش موجودة"), String(dash.status));
+
+  /* The repeated body is a real upload: the answer must wait for it and still
+     render the panel. */
+  const again = multipart({ ...base, name: "مكرر" }, { filename: "d.png", contentType: "image/png", buffer: PNG });
+  dash = await req(port, "POST", "/admin", { body: again.body, headers: { "content-type": again.contentType }, cookie });
+  check("repeated upload POST at /admin answers the panel", dash.status === 200 && dash.text.includes("المنتجات"), String(dash.status));
   const created = await db.get("SELECT * FROM products WHERE name = $1", ["بوتاجاز 5 شعلة"]);
   check("product row created", !!created);
   check("image stored by the storage driver", created && created.image.startsWith("/uploads/"), created && created.image);
@@ -181,7 +206,7 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
 
   mp = multipart({ ...base, name: "بوتاجاز 5 شعلة - معدل" }, { filename: "b.png", contentType: "image/png", buffer: PNG });
   r = await req(port, "POST", "/admin/products/" + created.id, { body: mp.body, headers: { "content-type": mp.contentType }, cookie });
-  check("edit with new image 302", r.status === 302, String(r.status));
+  check("edit with new image 303", r.status === 303, String(r.status));
   const edited = await db.get("SELECT * FROM products WHERE id = $1", [created.id]);
   check("name updated", edited.name === "بوتاجاز 5 شعلة - معدل", edited.name);
   check("image replaced", edited.image !== firstImage && edited.image.startsWith("/uploads/"));
@@ -192,11 +217,11 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   mp = multipart({ ...base, name: "بوتاجاز 5 شعلة - معدل", remove_image: "1" });
   r = await req(port, "POST", "/admin/products/" + created.id, { body: mp.body, headers: { "content-type": mp.contentType }, cookie });
   const cleared = await db.get("SELECT * FROM products WHERE id = $1", [created.id]);
-  check("remove_image clears the column", r.status === 302 && cleared.image === "", `status ${r.status} image "${cleared.image}"`);
+  check("remove_image clears the column", r.status === 303 && cleared.image === "", `status ${r.status} image "${cleared.image}"`);
   check("removed image file deleted", !fs.existsSync(path.join(uploadsDir, path.basename(secondImage))));
 
   r = await req(port, "POST", `/admin/products/${created.id}/toggle`, { ...form({}, cookie) });
-  check("toggle 302", r.status === 302);
+  check("toggle 303", r.status === 303);
   check("hidden product 404s on storefront", (await req(port, "GET", "/product/" + created.id)).status === 404);
   check("hidden product gone from listing", !(await req(port, "GET", "/products")).text.includes("بوتاجاز 5 شعلة - معدل"));
   await req(port, "POST", `/admin/products/${created.id}/toggle`, form({}, cookie));
@@ -216,7 +241,7 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
 
   const beforeDelete = (await db.all("SELECT id FROM products")).length;
   r = await req(port, "POST", `/admin/products/${created.id}/delete`, form({}, cookie));
-  check("delete 302", r.status === 302);
+  check("delete 303", r.status === 303);
   check("row deleted", (await db.all("SELECT id FROM products")).length === beforeDelete - 1);
   check("product 404 after delete", (await req(port, "GET", "/product/" + created.id)).status === 404);
 
@@ -229,9 +254,9 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   r = await req(port2, "GET", "/admin", { cookie });
   check("admin session survives a fresh app instance", r.status === 200, String(r.status));
   r = await req(port2, "POST", "/admin/logout", form({}, cookie));
-  check("logout redirects", r.status === 302 && r.location === "/admin/login");
+  check("logout redirects", r.status === 303 && r.location === "/admin/login");
   const clearedCookie = cookieFrom(r.setCookie);
-  check("logout clears the session", (await req(port2, "GET", "/admin", { cookie: clearedCookie })).status === 302);
+  check("logout clears the session", (await req(port2, "GET", "/admin", { cookie: clearedCookie })).status === 303);
   server2.close();
 
   /* ---------------- rate limit ---------------- */
