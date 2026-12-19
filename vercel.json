@@ -5,23 +5,15 @@
   "installCommand": "npm install",
   "buildCommand": "npm run build",
   "outputDirectory": "public",
-  "regions": [
-    "dub1"
-  ],
+  "regions": ["dub1"],
   "functions": {
     "api/index.js": {
       "memory": 1024,
       "maxDuration": 30,
-      "includeFiles": [
-        "public/**",
-        "node_modules/pdfkit/js/**"
-      ]
+      "includeFiles": "public/**"
     }
   },
   "rewrites": [
-    {
-      "source": "/(.*)",
-      "destination": "/api/index"
-    }
+    { "source": "/(.*)", "destination": "/api/index" }
   ]
 }
