@@ -69,7 +69,11 @@ Preview لو عايز تجرب قبل ما تنشر).
    `public/` مش مرفوعة صح — راجع `outputDirectory`).
 3. `https://<الدومين>/products?cat=washers` → الفلترة.
 4. `https://<الدومين>/product/1` → صفحة منتج + زرار واتساب.
-5. `https://<الدومين>/admin` → تسجيل دخول بـ `ADMIN_USER` / `ADMIN_PASSWORD`، وبعدين جرّب
+5. `https://<الدومين>/catalog` → الكتالوج، وبعدين زرار **«نزّل PDF»** أو
+   `https://<الدومين>/catalog.pdf` → لازم ينزّل PDF صفحاته عربي سليم. لو رجع 500، شوف
+   الـ Logs: غالبًا خطوط `public/fonts/` مش مرفوعة (اتأكد إن `includeFiles` في `vercel.json`
+   لسه `public/**`).
+6. `https://<الدومين>/admin` → تسجيل دخول بـ `ADMIN_USER` / `ADMIN_PASSWORD`، وبعدين جرّب
    ترفع صورة لمنتج — دي اللي بتتأكد إن Supabase Storage شغال.
 
 لو `/` رجّع 500: افتح Vercel → Project → **Logs**، والسطر `[alamin] التشغيل فشل:` بيقول
@@ -104,6 +108,8 @@ Preview لو عايز تجرب قبل ما تنشر).
 | الرفع شغال بس الصورة مش ظاهرة | الـ bucket `product-images` لازم يكون **Public** في Supabase. |
 | تسجيل الدخول بيرجع لنفس الصفحة | `SESSION_SECRET` مش متحط أو بيتغير مع كل deploy. ثبّته. |
 | الدومين شغال بس بطيء أول مرة | Cold start. عادي. |
+| `/catalog.pdf` بطيء شوية أول مرة | الـ PDF بيتولّد مع كل طلب (عشان ما يكونش قديم) وبياخد ٢-٤ ثواني مع الصور. أول طلب بعد سكون بياخد كمان ثانية cold start. لو زاد عن `maxDuration` (30 ثانية) قلّل عدد المنتجات في صفحة الكتالوج. |
+| `/catalog.pdf` رجع 500 | خطوط `public/fonts/` مش موجودة على السيرفر، أو `pdfkit` مش متثبت. راجع `includeFiles` في `vercel.json` وإن الـ deploy نزل بعد إضافة `pdfkit`. |
 | الـ deploy رفض بسبب `regions` | امسح سطر `"regions": ["dub1"]` من `vercel.json` وأعد النشر (الموقع هيشتغل عادي، الفرق بس في وقت الوصول لقاعدة البيانات). |
 
 ## 7. تحديث الموقع بعد كده

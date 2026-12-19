@@ -21,7 +21,14 @@ const REQUIRED = [
   "public/img/logo.jpg",
   "public/img/no-image.svg",
   "views/pages.js",
+  "views/catalog.js",
   "lib/render.js",
+  "lib/catalog-pdf.js",
+  "lib/pdf-text.js",
+  "public/css/catalog.css",
+  "public/fonts/Cairo-Regular.ttf",
+  "public/fonts/Cairo-Bold.ttf",
+  "public/fonts/Cairo-Black.ttf",
   "schema.sql",
   "api/index.js"
 ];

@@ -15,6 +15,8 @@ const multer = require("multer");
 const config = require("./config");
 const { verifyPassword, requireAdmin } = require("./lib/auth");
 const pages = require("./views/pages");
+const catalogPage = require("./views/catalog");
+const { buildCatalogPdf } = require("./lib/catalog-pdf");
 const { normalizeProduct } = require("./db");
 
 /* async route handlers: pass rejections to the error middleware */
@@ -126,6 +128,29 @@ function createApp({ db, storage }) {
   }));
 
   app.get("/cart", (req, res) => res.send(pages.cart()));
+
+  /* ---------------- الكتالوج ----------------
+     The public catalog page and the PDF are both built from the products the
+     admin manages, so neither can drift from what the shop is selling. */
+  app.get("/catalog", ah(async (req, res) => {
+    const products = await listVisible();
+    res.send(catalogPage.catalog(products, { base: `${req.protocol}://${req.get("host")}` }));
+  }));
+
+  app.get("/catalog.pdf", ah(async (req, res) => {
+    const products = await listVisible();
+    const pdf = await buildCatalogPdf(products);
+    const name = "كتالوج " + config.site.name + ".pdf";
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Length", pdf.length);
+    res.setHeader(
+      "Content-Disposition",
+      `inline; filename="alamin-catalog.pdf"; filename*=UTF-8''${encodeURIComponent(name)}`
+    );
+    /* prices and photos change from the admin: never hand out a stale file */
+    res.setHeader("Cache-Control", "no-store");
+    res.end(pdf);
+  }));
 
   /* Render pings this; it must not depend on the database. */
   app.get("/healthz", (req, res) => res.type("text/plain").send("ok"));

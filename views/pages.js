@@ -415,6 +415,8 @@ function adminLayout({ title, body, active = "" }) {
     <nav class="admin-nav">
       <a class="${active === "products" ? "is-active" : ""}" href="/admin">المنتجات</a>
       <a class="admin-add" href="/admin/products/new">${icon("plus")} منتج جديد</a>
+      <a href="/catalog" target="_blank" rel="noopener">${icon("eye")} الكتالوج</a>
+      <a href="/catalog.pdf" target="_blank" rel="noopener">${icon("arrow")} PDF</a>
       <a href="/" target="_blank" rel="noopener">الموقع</a>
       <form method="post" action="/admin/logout"><button type="submit">${icon("logout")} خروج</button></form>
     </nav>
@@ -481,12 +483,25 @@ function adminProducts(products, flash) {
       </div>`).join("")
     : `<div class="empty"><b>مفيش منتجات لسه</b>ابدأ بإضافة أول منتج.</div>`;
 
+  const visible = products.filter((p) => p.visible).length;
   const body = `
     ${flash ? `<div class="alert alert-ok">${esc(flash)}</div>` : ""}
     <div class="admin-head">
-      <div><h1>المنتجات</h1><p>${products.length} منتج في المتجر</p></div>
+      <div><h1>المنتجات</h1><p>منتجات المتجر: ${products.length} · ظاهر في الكتالوج: ${visible}</p></div>
       <a class="btn btn-primary" href="/admin/products/new">${icon("plus")} أضف منتج</a>
     </div>
+
+    <div class="admin-cat">
+      <div class="admin-cat-txt">
+        <b>كتالوج المتجر</b>
+        <span>بيتبني تلقائياً من المنتجات الظاهرة هنا — أي إضافة أو تعديل أو خصم بيظهر فيه على طول. ابعت اللينك للزبون، أو نزّل الـ PDF وابعته على واتساب.</span>
+      </div>
+      <div class="admin-cat-actions">
+        <a class="btn btn-primary btn-sm" href="/catalog" target="_blank" rel="noopener">${icon("eye")} افتح الكتالوج</a>
+        <a class="btn btn-accent btn-sm" href="/catalog.pdf" target="_blank" rel="noopener">${icon("arrow")} نزّل PDF</a>
+      </div>
+    </div>
+
     <div class="alist">${rows}</div>`;
   return adminLayout({ title: `المنتجات — لوحة ${S.name}`, body, active: "products" });
 }

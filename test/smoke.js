@@ -142,6 +142,63 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   check("GET /healthz 200", (await req(port, "GET", "/healthz")).status === 200);
   check("unknown route 404", (await req(port, "GET", "/nope")).status === 404);
 
+  /* ---------------- catalog ---------------- */
+  console.log("\nCatalog");
+  r = await req(port, "GET", "/catalog");
+  check("GET /catalog 200", r.status === 200, String(r.status));
+  check("catalog shows the shop name", r.text.includes("الآمين للأجهزة الكهربائية"));
+  check("catalog shows the WhatsApp number", r.text.includes("01009332271"));
+  check("catalog shows both branches", r.text.includes("شارع المستشارين") && r.text.includes("كافيه الفرسان"));
+  check("catalog shows the products", r.text.includes("تلاجة 14 قدم") && r.text.includes("تكييف سبليت"));
+  check("catalog shows a condition badge", r.text.includes("فرز أول"));
+  check("catalog shows the discount", r.text.includes("وفّر 16%"));
+  check("catalog links to the PDF", r.text.includes("/catalog.pdf"));
+  check("catalog links back to the shop", r.text.includes('href="/products"'));
+
+  r = await req(port, "GET", "/catalog.pdf");
+  check("GET /catalog.pdf 200", r.status === 200, String(r.status));
+  check("catalog.pdf is a PDF", (r.headers.get("content-type") || "").includes("application/pdf"), r.headers.get("content-type"));
+  check("catalog.pdf is not cached", (r.headers.get("cache-control") || "").includes("no-store"), r.headers.get("cache-control"));
+  const pdfBuf = Buffer.from(await (await fetch(`http://127.0.0.1:${port}/catalog.pdf`)).arrayBuffer());
+  check("catalog.pdf starts with %PDF", pdfBuf.slice(0, 4).toString() === "%PDF", pdfBuf.slice(0, 4).toString());
+  check("catalog.pdf has the catalog page count (cover+about+states+products+branches)",
+    (pdfBuf.toString("latin1").match(/\/Type \/Page[^s]/g) || []).length >= 6,
+    String((pdfBuf.toString("latin1").match(/\/Type \/Page[^s]/g) || []).length));
+
+  /* Arabic word order in the PDF: inside a line the words must read right to
+     left whatever the alignment. Alignment moves the block, it never reverses
+     the words — that shipped wrong once (cover lines + the product count). */
+  const { TextEngine } = require(path.join(APP, "lib/pdf-text.js"));
+  const drawOrder = (words, align) => {
+    const drawn = [];
+    const fake = {
+      font() { return this; },
+      fontSize() { return this; },
+      fillColor() { return this; },
+      widthOfString(t) { return String(t).length * 7; },
+      text(t, x) { drawn.push({ t, x }); return this; },
+    };
+    const T = new TextEngine(fake, { reg: "reg" });
+    T.drawLine(words, { x: 0, y: 0, width: 300, size: 12, align });
+    return drawn;
+  };
+  for (const align of ["right", "center", "left"]) {
+    const d = drawOrder(["5", "منتجات"], align);
+    check(`catalog text order: Arabic line reads right-to-left when aligned ${align}`,
+      d[0].x > d[1].x, JSON.stringify(d));
+  }
+  const lat = drawOrder(["PDF", "catalog"], "right");
+  check("catalog text order: Latin line still reads left-to-right", lat[0].x < lat[1].x, JSON.stringify(lat));
+
+  /* hidden products stay out of the catalog */
+  await db.q("UPDATE products SET visible = false WHERE name = $1", ["تكييف سبليت 1.5 حصان بارد"]);
+  r = await req(port, "GET", "/catalog");
+  check("hidden product is not in the catalog", !r.text.includes("تكييف سبليت"));
+  r = await req(port, "GET", "/catalog.pdf");
+  const pdf2 = Buffer.from(await (await fetch(`http://127.0.0.1:${port}/catalog.pdf`)).arrayBuffer());
+  check("hidden product is not in the PDF", pdf2.length > 1000 && pdf2.length !== pdfBuf.length);
+  await db.q("UPDATE products SET visible = true WHERE name = $1", ["تكييف سبليت 1.5 حصان بارد"]);
+
   /* ---------------- admin auth ---------------- */
   console.log("\nAdmin auth");
   r = await req(port, "GET", "/admin");

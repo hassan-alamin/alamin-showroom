@@ -1,6 +1,6 @@
 {
   "name": "alamin-showroom",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "description": "معرض الأمين للأجهزة الكهربائية — storefront + admin (Postgres + object storage)",
   "main": "server.js",
@@ -20,6 +20,7 @@
     "cookie-session": "^2.1.1",
     "express": "^4.21.1",
     "multer": "^2.5.0",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "pdfkit": "^0.21.0"
   }
 }
