@@ -125,10 +125,12 @@ const cookieFrom = (setCookies) => setCookies.map((c) => c.split(";")[0]).join("
   const first = await Promise.all([
     req(port, "GET", "/healthz"),
     req(port, "GET", "/"),
-    req(port, "GET", "/products")
+    req(port, "GET", "/catalog")
   ]);
   check("cold instance answers /healthz", first[0].status === 200 && first[0].text.trim() === "ok", String(first[0].status));
-  check("cold instance answers / and /products", first[1].status === 200 && first[2].status === 200, `${first[1].status} ${first[2].status}`);
+  check("cold instance answers / (into the catalog) and /catalog",
+    first[1].status === 301 && first[1].location === "/catalog" && first[2].status === 200,
+    `${first[1].status} ${first[2].status}`);
   check("db.init() ran exactly once for the instance", initCalls === 1, String(initCalls));
 
   const config = require(path.join(APP, "config.js"));
@@ -136,22 +138,21 @@ const cookieFrom = (setCookies) => setCookies.map((c) => c.split(";")[0]).join("
   check("upload cap is 4MB on Vercel", config.uploads.maxSizeMB === 4, String(config.uploads.maxSizeMB));
   check("session cookie is Secure in production", config.session.secure === true);
 
-  /* ---------------- storefront ---------------- */
-  console.log("\nStorefront");
+  /* ---------------- الكتالوج هو الموقع ---------------- */
+  console.log("\nStorefront retired");
   let r = await req(port, "GET", "/");
-  check("GET / 200", r.status === 200, String(r.status));
-  check("home shows shop name", r.text.includes("الآمين للأجهزة الكهربائية"));
-  check("home shows seeded products", r.text.includes("تلاجة 14 قدم نوفروست بابين"));
-  check("home links the logo", r.text.includes("/img/logo.jpg"));
+  check("GET / redirects to /catalog", r.status === 301 && r.location === "/catalog", `${r.status} ${r.location}`);
+  check("GET /products redirects to /catalog",
+    (await req(port, "GET", "/products")).location === "/catalog");
+  check("a category link lands on that category",
+    (await req(port, "GET", "/products?cat=washers")).location === "/catalog?cat=washers");
 
-  r = await req(port, "GET", "/products?cat=washers");
-  check("category filter", r.text.includes("غسالة أوتوماتيك") && !r.text.includes("تكييف سبليت"));
+  r = await req(port, "GET", "/catalog?cat=washers");
+  check("the catalog opens one category on its own", r.status === 200 && r.text.includes("غسالة أوتوماتيك") && !r.text.includes("تكييف سبليت"));
 
-  r = await req(port, "GET", "/products?q=" + encodeURIComponent("توشيبا"));
-  check("search", r.text.includes("تلاجة 14 قدم") && !r.text.includes("غسالة أوتوماتيك"));
-
-  r = await req(port, "GET", "/products?min=20000&sort=asc");
-  check("price filter + sort", r.text.includes("تكييف سبليت") && !r.text.includes("تلاجة 14 قدم"));
+  r = await req(port, "GET", "/catalog");
+  check("catalog shows the shop name", r.text.includes("الآمين للأجهزة الكهربائية"));
+  check("catalog links the logo", r.text.includes("/img/logo-512.png"));
 
   r = await req(port, "GET", "/product/1");
   check("product page 200", r.status === 200);
@@ -159,7 +160,8 @@ const cookieFrom = (setCookies) => setCookies.map((c) => c.split(";")[0]).join("
   check("product 404 for unknown id", (await req(port, "GET", "/product/9999")).status === 404);
 
   for (const p of ["/cart", "/about", "/faq", "/contact", "/returns"]) {
-    check(`GET ${p} 200`, (await req(port, "GET", p)).status === 200);
+    const rr = await req(port, "GET", p);
+    check(`GET ${p} redirects to /catalog`, rr.status === 301 && rr.location === "/catalog", `${rr.status} ${rr.location}`);
   }
   check("unknown route 404", (await req(port, "GET", "/nope")).status === 404);
 
@@ -171,7 +173,7 @@ const cookieFrom = (setCookies) => setCookies.map((c) => c.split(";")[0]).join("
   check("stylesheet has cache-control", !!r.headers.get("cache-control"), String(r.headers.get("cache-control")));
   r = await req(port, "GET", "/img/logo.jpg");
   check("/img/logo.jpg 200", r.status === 200, String(r.status));
-  check("/js/cart.js 200", (await req(port, "GET", "/js/cart.js")).status === 200);
+  check("/css/catalog.css 200", (await req(port, "GET", "/css/catalog.css")).status === 200);
 
   /* ---------------- admin ---------------- */
   console.log("\nAdmin");
@@ -226,7 +228,7 @@ const cookieFrom = (setCookies) => setCookies.map((c) => c.split(";")[0]).join("
   check("upload reached the storage endpoint", storageCalls.length === 1 && storageCalls[0].method === "POST", JSON.stringify(storageCalls.map((c) => c.method + " " + c.url)));
 
   r = await req(port, "GET", "/product/" + created.id);
-  check("new product live on the storefront", r.status === 200 && r.text.includes("بوتاجاز 5 شعلة"));
+  check("new product live on the catalog product page", r.status === 200 && r.text.includes("بوتاجاز 5 شعلة"));
 
   /* Over the 4MB serverless cap: multer must reject it, not hang. */
   const big = Buffer.alloc(4.2 * 1024 * 1024, 1);

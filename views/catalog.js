@@ -15,7 +15,7 @@
 const config = require("../config");
 const R = require("../lib/render");
 
-const { esc, money, catById, waLink, condName, savePct, imgOf, icon } = R;
+const { esc, money, catById, waLink, condName, savePct, imgOf, photosOf, icon } = R;
 const S = config.site;
 
 const CAT_IDS = config.categories.map((c) => c.id);
@@ -67,13 +67,12 @@ ${base ? `<meta property="og:url" content="${esc(base)}/catalog">` : ""}
 <body class="cat-body">
 <div class="cat-bar">
   <div class="cat-bar-in">
-    <a class="cat-brand" href="/">
+    <a class="cat-brand" href="/catalog">
       <span class="cat-logo"><img src="/img/logo-512.png" alt="شعار ${esc(S.name)}"></span>
       <span class="cat-brand-txt"><b>${esc(S.name)}</b><small>${esc(S.tagline)}</small></span>
     </a>
     <div class="cat-bar-actions">
       <a class="cbtn cbtn-gold" href="/catalog.pdf">${icon("arrow")} نزّل PDF</a>
-      <a class="cbtn cbtn-ghost" href="/">المتجر</a>
     </div>
   </div>
 </div>
@@ -82,7 +81,7 @@ ${body}
   <div class="cat-wrap">
     <p class="cat-foot-name">${esc(S.nameFull)}</p>
     <p class="cat-foot-meta">واتساب ${esc(S.whatsappDisplay)} · ${esc(S.hours)} · ${esc(S.deliveryNote)}</p>
-    <p class="cat-foot-links"><a href="/catalog">أقسام الكتالوج</a> · <a href="/products">كل المنتجات</a> · <a href="/contact">الفروع والتواصل</a> · <a href="/catalog.pdf">تحميل الكتالوج PDF</a></p>
+    <p class="cat-foot-links"><a href="/catalog">أقسام الكتالوج</a> · <a href="/catalog#branches">الفروع والتواصل</a> · <a href="/catalog.pdf">تحميل الكتالوج PDF</a></p>
   </div>
 </footer>
 </body>
@@ -294,6 +293,147 @@ function categoryPage(products, catId, { base = "" } = {}) {
   });
 }
 
+/* ---------- منتج واحد: صفحته جوه الكتالوج ----------
+   The catalog card links here, so every product keeps a page of its own: its
+   photos in order (the first one is the cover), its condition, model, the
+   showroom price with the market price crossed out, its specs and the WhatsApp
+   order button. Same black-and-gold shell as the catalog — the storefront's
+   light theme, its cart and its add-to-cart went with the storefront. */
+function parseSpecs(raw) {
+  return String(raw || "").split("\n").map((l) => l.trim()).filter(Boolean).map((line) => {
+    const i = line.indexOf(":");
+    return i > 0 ? [line.slice(0, i).trim(), line.slice(i + 1).trim()] : [line, ""];
+  }).filter((r) => r[0]);
+}
+
+const PHOTO_SCRIPT = `<script>
+  (() => {
+    const link = document.getElementById("cat-photo-link");
+    const dialog = document.getElementById("cat-photo-dialog");
+    const main = document.getElementById("cat-photo-main");
+    const full = document.getElementById("cat-photo-full");
+    const thumbs = Array.prototype.slice.call(document.querySelectorAll("[data-photo]"));
+    const show = (url) => {
+      if (main) main.src = url;
+      if (full) full.src = url;
+      if (link) link.href = url;
+      thumbs.forEach((b) => b.classList.toggle("is-on", b.getAttribute("data-photo") === url));
+    };
+    thumbs.forEach((b) => b.addEventListener("click", () => show(b.getAttribute("data-photo"))));
+    if (!link || !dialog || typeof dialog.showModal !== "function") return;
+    link.setAttribute("aria-haspopup", "dialog");
+    link.addEventListener("click", (event) => {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      if (!dialog.open) dialog.showModal();
+    });
+    dialog.addEventListener("close", () => link.focus({ preventScroll: true }));
+  })();
+</script>`;
+
+/* الألبوم: صورة كبيرة + مصغّرات بتغيّرها + فتحها على الشاشة كلها. */
+function gallery(p) {
+  const photos = photosOf(p);
+  const cover = photos[0] || "/img/no-image.svg";
+  const zoomable = photos.length > 0 && /^(?:https?:\/\/|\/(?!\/))/i.test(cover);
+  const img = `<img id="cat-photo-main" src="${esc(cover)}" alt="${esc(p.name)}">`;
+  const media = zoomable
+    ? `<a id="cat-photo-link" class="cat-prod-photo" href="${esc(cover)}" aria-label="كبّر صورة ${esc(p.name)}">${img}<span class="cat-zoom">كبّر الصورة</span></a>`
+    : `<div class="cat-prod-photo">${img}</div>`;
+
+  const thumbs = photos.length > 1
+    ? `<div class="cat-thumbs">${photos.map((url, i) =>
+        `<button type="button" class="cat-thumb${i === 0 ? " is-on" : ""}" data-photo="${esc(url)}" aria-label="صورة ${i + 1} من ${photos.length}"><img src="${esc(url)}" alt="" loading="lazy"></button>`).join("")}</div>`
+    : "";
+
+  const dialog = zoomable
+    ? `<dialog id="cat-photo-dialog" aria-label="صورة ${esc(p.name)}">
+        <div class="cat-dialog-in">
+          <form method="dialog"><button type="submit" autofocus class="cbtn cbtn-gold">إغلاق الصورة <span aria-hidden="true">×</span></button></form>
+          <img id="cat-photo-full" src="${esc(cover)}" alt="${esc(p.name)}">
+        </div>
+      </dialog>`
+    : "";
+
+  return media + thumbs + dialog;
+}
+
+function product(p, related = [], { base = "" } = {}) {
+  const cat = catById(p.category);
+  const save = savePct(p);
+  const specs = parseSpecs(p.specs);
+  const wa = waLink(`السلام عليكم، عايز أستفسر عن: ${p.name} — ${money(p.price)} (${condName(p.condition)}) من ${S.nameFull}.`);
+  const back = CAT_IDS.includes(p.category) ? `/catalog?cat=${esc(p.category)}` : "/catalog";
+  const backLabel = cat.name ? "رجوع إلى " + cat.name : "رجوع للكتالوج";
+
+  const specRows = specs.length
+    ? `<table class="cat-specs"><tbody>${specs.map(([k, v]) =>
+        `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join("")}</tbody></table>`
+    : "";
+
+  const rel = related.length
+    ? `<section class="cat-section">
+        <div class="cat-wrap">
+          <h2 class="cat-h2">منتجات تانية في ${esc(cat.name || "الكتالوج")}</h2>
+          <div class="cat-grid" style="margin-top:16px">${related.map(productCard).join("")}</div>
+        </div>
+      </section>`
+    : "";
+
+  const body = `<section class="cat-section cat-head-sec">
+      <div class="cat-wrap">
+        <a class="cat-back" href="${back}">${icon("back")} ${esc(backLabel)}</a>
+        <div class="cat-prod">
+          <div class="cat-prod-gallery">${gallery(p)}</div>
+          <div class="cat-prod-info">
+            <div class="cat-prod-tags">
+              <span class="cond-badge cond-${condTone(p.condition)}">${esc(condName(p.condition))}</span>
+              ${cat.name ? `<span class="cat-prod-tag">${esc(cat.name)}</span>` : ""}
+              ${p.brand ? `<span class="cat-prod-tag">${esc(p.brand)}</span>` : ""}
+            </div>
+            <h1>${esc(p.name)}</h1>
+            ${p.model ? `<p class="cat-prod-model">موديل ${esc(p.model)}</p>` : ""}
+            <div class="cat-prod-price">
+              <b>${money(p.price)}</b>
+              ${p.old_price && p.old_price > p.price ? `<s>${money(p.old_price)}</s>` : ""}
+              ${save ? `<span class="cat-save">وفّر ${save}%</span>` : ""}
+            </div>
+            ${p.description ? `<p class="cat-prod-desc">${esc(p.description)}</p>` : ""}
+            ${specRows}
+            <div class="cat-prod-cta">
+              <a class="cbtn cbtn-gold" href="${wa}" target="_blank" rel="noopener">${icon("whatsapp")} اطلب على واتساب</a>
+              <a class="cbtn cbtn-ghost" href="/catalog.pdf">${icon("arrow")} نزّل الكتالوج PDF</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    ${rel}
+    ${branchesSection()}
+    ${PHOTO_SCRIPT}`;
+
+  return layout({
+    title: `${p.name} — ${S.name}`,
+    description: `${p.name}${p.model ? " موديل " + p.model : ""} في ${S.nameFull} — ${condName(p.condition)} بسعر ${money(p.price)}. للطلب والاستفسار واتساب ${S.whatsappDisplay}.`,
+    base,
+    body
+  });
+}
+
+/* ---------- 404: مفيش صفحة غير الكتالوج ---------- */
+function notFound() {
+  const body = `<section class="cat-section cat-head-sec">
+    <div class="cat-wrap">
+      <div class="cat-empty">
+        <b>الصفحة مش موجودة</b>
+        <p>يمكن الرابط قديم، أو المنتج اتشال من الكتالوج.</p>
+        <a class="cbtn cbtn-gold" href="/catalog">${icon("back")} افتح الكتالوج</a>
+      </div>
+    </div>
+  </section>`;
+  return layout({ title: `مش موجود — ${S.name}`, description: `${S.nameFull}. كتالوج المنتجات.`, base: "", body });
+}
+
 function catalog(products, { base = "", cat = "" } = {}) {
   const known = CAT_IDS.includes(cat) ||
     (cat === OTHER_CAT.id && products.some((p) => !CAT_IDS.includes(p.category)));
@@ -319,4 +459,4 @@ function catalog(products, { base = "", cat = "" } = {}) {
   });
 }
 
-module.exports = { catalog };
+module.exports = { catalog, product, notFound };

@@ -1,7 +1,9 @@
 /* ============================================================================
-   التطبيق — المتجر + لوحة التحكم
+   التطبيق — الكتالوج + لوحة التحكم
    ----------------------------------------------------------------------------
-   Same routes and same behaviour as the original SQLite build. What changed:
+   The site is the catalog: /catalog, /catalog.pdf, a page per product and the
+   admin panel. The old storefront (home, product listing, cart, about/faq/
+   contact/returns) is gone and its addresses redirect to /catalog.
 
    • data comes from Postgres (db.js) and every query is awaited
    • product images go to Supabase Storage through lib/storage.js
@@ -96,46 +98,40 @@ function createApp({ db, storage }) {
     return (await db.all(sql, params)).map(normalizeProduct);
   }
 
-  const brandsList = async () =>
-    (await db.all("SELECT DISTINCT brand FROM products WHERE visible = true AND brand <> '' ORDER BY brand"))
-      .map((r) => r.brand);
-
   const getProduct = async (id) =>
     id ? normalizeProduct(await db.get("SELECT * FROM products WHERE id = $1", [id])) : null;
 
-  /* ---------------- storefront ---------------- */
-  app.get("/", ah(async (req, res) => {
-    res.send(pages.home(await listVisible({ limit: 8 })));
-  }));
-
-  app.get("/products", ah(async (req, res) => {
+  /* ---------------- المتجر القديم اتشال ----------------
+     The shop is the catalog now. The storefront's home page, its product
+     listing (and with it the category pages), the cart and the about / faq /
+     contact / returns pages are no longer part of the site. Their addresses
+     stay alive as permanent redirects, so a link the shop printed on a card or
+     sent to a customer never dead-ends: /products?cat=fridges lands on the same
+     category inside the catalog. */
+  const toCatalog = (req, res) => {
     const cat = String(req.query.cat || "");
-    const q = String(req.query.q || "").slice(0, 60);
-    const brand = String(req.query.brand || "");
-    const min = String(req.query.min || "");
-    const max = String(req.query.max || "");
-    const sort = String(req.query.sort || "");
-    const view = req.query.view === "list" ? "list" : "";
-    const products = await listVisible({ cat, q, brand, min, max, sort });
-    res.send(pages.listing(products, { cat, q, brand, min, max, sort, view, brands: await brandsList() }));
-  }));
+    res.redirect(301, CAT_IDS.includes(cat) ? `/catalog?cat=${cat}` : "/catalog");
+  };
+  app.get("/", toCatalog);
+  app.get("/products", toCatalog);
+  app.get("/about", toCatalog);
+  app.get("/faq", toCatalog);
+  app.get("/contact", toCatalog);
+  app.get("/returns", toCatalog);
+  app.get("/cart", toCatalog);
 
-  app.get("/about", (req, res) => res.send(pages.about()));
-  app.get("/faq", (req, res) => res.send(pages.faq()));
-  app.get("/contact", (req, res) => res.send(pages.contact()));
-  app.get("/returns", (req, res) => res.send(pages.returnsPage()));
-
+  /* a product keeps a page of its own (the catalog card links to it), but it
+     is a catalog page now: same dark shell, photos, price and WhatsApp order,
+     no cart. */
   app.get("/product/:id", ah(async (req, res) => {
     const p = await getProduct(idOf(req.params.id));
-    if (!p || !p.visible) return res.status(404).send(pages.notFound());
+    if (!p || !p.visible) return res.status(404).send(catalogPage.notFound());
     const related = (await db.all(
       "SELECT * FROM products WHERE visible = true AND category = $1 AND id <> $2 ORDER BY created_at DESC LIMIT 4",
       [p.category, p.id]
     )).map(normalizeProduct);
-    res.send(pages.product(p, related));
+    res.send(catalogPage.product(p, related, { base: `${req.protocol}://${req.get("host")}` }));
   }));
-
-  app.get("/cart", (req, res) => res.send(pages.cart()));
 
   /* ---------------- الكتالوج ----------------
      The public catalog page and the PDF are both built from the products the
@@ -331,14 +327,14 @@ function createApp({ db, storage }) {
 
   app.get("/admin/products/:id/edit", requireAdmin, ah(async (req, res) => {
     const p = await getProduct(idOf(req.params.id));
-    if (!p) return res.status(404).send(pages.notFound());
+    if (!p) return res.status(404).send(catalogPage.notFound());
     res.send(pages.adminForm({ product: p, isNew: false }));
   }));
 
   app.post("/admin/products/:id", requireAdmin, ah(async (req, res) => {
     const id = idOf(req.params.id);
     const current = await getProduct(id);
-    if (!current) return res.status(404).send(pages.notFound());
+    if (!current) return res.status(404).send(catalogPage.notFound());
 
     try {
       await uploadPhotos(req, res);
@@ -389,10 +385,10 @@ function createApp({ db, storage }) {
   }));
 
   /* ---------------- errors ---------------- */
-  app.use((req, res) => res.status(404).send(pages.notFound()));
+  app.use((req, res) => res.status(404).send(catalogPage.notFound()));
   app.use((err, req, res, next) => {
     console.error(err);
-    res.status(500).send(pages.notFound());
+    res.status(500).send(catalogPage.notFound());
   });
 
   return app;

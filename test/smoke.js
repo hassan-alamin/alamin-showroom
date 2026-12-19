@@ -92,52 +92,35 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   const server = await listen(app);
   const port = server.address().port;
 
-  /* ---------------- storefront ---------------- */
-  console.log("\nStorefront");
-  let r = await req(port, "GET", "/");
-  check("GET / 200", r.status === 200, String(r.status));
-  check("home shows shop name", r.text.includes("الآمين للأجهزة الكهربائية"));
-  check("home shows a seeded product", r.text.includes("تلاجة 14 قدم نوفروست بابين"));
-  check("home shows the logo image", r.text.includes("/img/logo.jpg"));
-  check("home shows delivery note", r.text.includes("الشحن داخل إسكندرية فقط"));
-  check("discount math works on real numbers (18900 of 22500 = 16%)", r.text.includes("خصم 16%"));
-
-  r = await req(port, "GET", "/products");
-  check("GET /products 200", r.status === 200);
-  check("listing shows all 3", ["تلاجة", "غسالة", "تكييف"].every((s) => r.text.includes(s)));
-
-  r = await req(port, "GET", "/products?cat=washers");
-  check("category filter", r.text.includes("غسالة أوتوماتيك") && !r.text.includes("تكييف سبليت"));
-
-  /* Hassan circled the count and asked for it gone: no «N منتج» on the listing
-     either, the same as the catalog doors. */
-  const allListing = await req(port, "GET", "/products");
-  check("the products page prints no product count",
-    !/\d+\s*منتج/.test(allListing.text) && !allListing.text.includes("result-count"), "count leaked");
-
-  r = await req(port, "GET", "/products?q=" + encodeURIComponent("توشيبا"));
-  check("search by brand word", r.text.includes("تلاجة 14 قدم") && !r.text.includes("غسالة أوتوماتيك"));
-
-  r = await req(port, "GET", "/products?min=20000");
-  check("min price filter", r.text.includes("تكييف سبليت") && !r.text.includes("تلاجة 14 قدم"));
-
-  r = await req(port, "GET", "/products?max=16000");
-  check("max price filter", r.text.includes("غسالة أوتوماتيك") && !r.text.includes("تكييف سبليت"));
-
-  r = await req(port, "GET", "/products?sort=asc");
-  const iLow = r.text.indexOf("15,750"), iMid = r.text.indexOf("18,900"), iHigh = r.text.indexOf("24,500");
-  check("sort ascending", iLow > -1 && iLow < iMid && iMid < iHigh, `${iLow},${iMid},${iHigh}`);
-
-  r = await req(port, "GET", "/products?brand=" + encodeURIComponent("إل جي"));
-  check("brand filter", r.text.includes("غسالة أوتوماتيك") && !r.text.includes("تكييف سبليت"));
-
-  r = await req(port, "GET", "/products?view=list");
-  check("list view renders", r.status === 200);
+  /* ---------------- الكتالوج هو الموقع ----------------
+     The storefront is gone: its addresses are permanent redirects into the
+     catalog, and a category link lands on that same category in the catalog. */
+  console.log("\nStorefront retired");
+  let r;
+  const redirects = [
+    ["/", "/catalog"],
+    ["/products", "/catalog"],
+    ["/products?cat=washers", "/catalog?cat=washers"],
+    ["/products?cat=nope", "/catalog"],
+    ["/about", "/catalog"],
+    ["/faq", "/catalog"],
+    ["/contact", "/catalog"],
+    ["/returns", "/catalog"],
+    ["/cart", "/catalog"]
+  ];
+  for (const [from, to] of redirects) {
+    const rr = await req(port, "GET", from);
+    check(`GET ${from} redirects to ${to}`, rr.status === 301 && rr.location === to, `${rr.status} ${rr.location}`);
+  }
 
   r = await req(port, "GET", "/product/1");
   check("product page 200", r.status === 200);
   check("product page shows specs", r.text.includes("السعة") && r.text.includes("14 قدم"));
   check("product page has WhatsApp CTA", r.text.includes("wa.me/201009332271"));
+  check("product page wears the catalog shell",
+    r.text.includes("/css/catalog.css") && !r.text.includes("/css/style.css") && !r.text.includes("/js/cart.js"));
+  check("product page has no cart", !r.text.includes("أضف للسلة"));
+  check("product page leads back to its category", r.text.includes('href="/catalog?cat=fridges"'));
 
   /* ---------------- gallery, model, market price ----------------
      A product carries its photos in order (photos jsonb), a model code, and the
@@ -153,24 +136,19 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   const gRow = await db.get("SELECT * FROM products WHERE name = $1", ["تلاجة جاليري"]);
   check("photos column keeps the order", arr(gRow.photos).length === 3 && arr(gRow.photos)[0] === "/img/fridge-14.svg", JSON.stringify(gRow.photos));
   const gp = await req(port, "GET", "/product/" + gRow.id);
-  check("product page shows a thumbnail per photo", (gp.text.match(/class="thumb/g) || []).length === 3, String((gp.text.match(/class="thumb/g) || []).length));
-  check("the first photo is the gallery cover", gp.text.includes('id="product-photo-main" src="/img/fridge-14.svg"'));
+  check("product page shows a thumbnail per photo", (gp.text.match(/class="cat-thumb[ "]/g) || []).length === 3, String((gp.text.match(/class="cat-thumb[ "]/g) || []).length));
+  check("the first photo is the gallery cover", gp.text.includes('id="cat-photo-main" src="/img/fridge-14.svg"'));
   check("every photo has its own thumbnail", gp.text.includes('data-photo="/img/washer-8.svg"'));
   check("product page shows the model", gp.text.includes("GAL-320"));
   check("market price is crossed out above the showroom price", /<s>13,000 ج.م<\/s>/.test(gp.text));
   const gc = await req(port, "GET", "/catalog?cat=fridges");
   check("catalog card shows the model", gc.text.includes("GAL-320"));
   check("catalog card shows the market price crossed out", /<s>13,000 ج.م<\/s>/.test(gc.text));
-  const gl = await req(port, "GET", "/products?cat=fridges");
-  check("storefront card shows the market price crossed out", /class="p-old">13,000 ج.م/.test(gl.text));
   await db.q("DELETE FROM products WHERE name = $1", ["تلاجة جاليري"]);
 
   check("product 404 for unknown id", (await req(port, "GET", "/product/9999")).status === 404);
   check("product 404 for non-numeric id", (await req(port, "GET", "/product/abc")).status === 404);
 
-  for (const p of ["/cart", "/about", "/faq", "/contact", "/returns"]) {
-    check(`GET ${p} 200`, (await req(port, "GET", p)).status === 200);
-  }
   check("GET /healthz 200", (await req(port, "GET", "/healthz")).status === 200);
   check("unknown route 404", (await req(port, "GET", "/nope")).status === 404);
 
@@ -182,7 +160,9 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   check("catalog shows the WhatsApp number", r.text.includes("01009332271"));
   check("catalog shows both branches", r.text.includes("شارع المستشارين") && r.text.includes("كافيه الفرسان"));
   check("catalog links to the PDF", r.text.includes("/catalog.pdf"));
-  check("catalog links back to the shop", r.text.includes('href="/products"'));
+  check("catalog has no storefront links",
+    !r.text.includes('href="/products"') && !r.text.includes('href="/cart"') &&
+    !r.text.includes('href="/contact"') && !r.text.includes('href="/about"'), "a storefront link survived");
 
   /* the catalog is a shop window: categories are doors, not one long list */
   check("catalog opens on the categories, not on every product at once",
@@ -215,6 +195,22 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
 
   const bogus = await req(port, "GET", "/catalog?cat=nope");
   check("an unknown category falls back to the catalog front page", bogus.status === 200 && bogus.text.includes("cat-entry"));
+
+  /* nothing the catalog renders may link to a page that 404s: every internal
+     link on the catalog, a category door and a product page has to answer. */
+  console.log("\nLinks");
+  const crawl = async (url) => {
+    const page = await req(port, "GET", url);
+    const hrefs = [...new Set((page.text.match(/href="(\/[^"#]*)"/g) || []).map((h) => h.slice(6, -1)))];
+    check(`${url} renders internal links`, hrefs.length > 0, "no links found");
+    for (const href of hrefs) {
+      const target = await req(port, "GET", href);
+      check(`  ${url} -> ${href} answers 200`, target.status === 200, String(target.status));
+    }
+  };
+  await crawl("/catalog");
+  await crawl("/catalog?cat=fridges");
+  await crawl("/product/1");
 
   r = await req(port, "GET", "/catalog.pdf");
   check("GET /catalog.pdf 200", r.status === 200, String(r.status));
@@ -281,8 +277,7 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   const freez = config.categories.find((c) => c.id === "freezers");
   check("config: فريزرات category exists", !!freez && freez.name === "فريزرات", JSON.stringify(freez));
   check("config: فريزرات is صندوق أو أدراج", !!freez && freez.desc === "صندوق أو أدراج", freez && freez.desc);
-  check("storefront nav offers فريزرات", (await req(port, "GET", "/products")).text.includes("فريزرات"));
-  check("home page offers فريزرات", (await req(port, "GET", "/")).text.includes("فريزرات"));
+  check("catalog offers فريزرات", (await req(port, "GET", "/catalog")).text.includes("فريزرات"));
 
   const guide = await req(port, "GET", "/catalog");
   check("catalog guide: no جديد card", !guide.text.includes(">جديد<") && !guide.text.includes("cond-new"));
@@ -304,13 +299,11 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true)`,
       [name, "fridges", "توشيبا", 10000, 12000, cond, "وصف للاختبار", "الحالة: " + cond, "/img/fridge-14.svg"]);
   }
-  const list = await req(port, "GET", "/products");
   const catp = await req(port, "GET", "/catalog?cat=fridges"); /* the test rows are all fridges */
   for (const [name, cond, badge, condCls] of COND) {
     const row = await db.get("SELECT id FROM products WHERE name = $1", [name]);
     const page = await req(port, "GET", "/product/" + row.id);
-    check(`storefront card badge: ${cond}`, list.text.includes(name) && list.text.includes(`class="badge ${badge}">${cond}<`));
-    check(`product page badge: ${cond}`, page.text.includes(`class="badge ${badge}">${cond}<`));
+    check(`product page badge: ${cond}`, page.text.includes(`class="cond-badge ${condCls}">${cond}<`));
     check(`catalog card badge: ${cond}`, catp.text.includes(`class="cond-badge ${condCls}">${cond}<`));
   }
   const pdf3 = Buffer.from(await (await fetch(`http://127.0.0.1:${port}/catalog.pdf`)).arrayBuffer());
@@ -378,7 +371,7 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
     !!twoRow && arr(twoRow.photos).length === 2 && twoRow.image === arr(twoRow.photos)[0], twoRow && JSON.stringify(twoRow.photos));
   check("admin: the model is saved", !!twoRow && twoRow.model === "MOD-2", twoRow && twoRow.model);
   const twoPage = await req(port, "GET", "/product/" + twoRow.id);
-  check("admin: the new product page shows both photos", (twoPage.text.match(/class="thumb/g) || []).length === 2, String((twoPage.text.match(/class="thumb/g) || []).length));
+  check("admin: the new product page shows both photos", (twoPage.text.match(/class="cat-thumb[ "]/g) || []).length === 2, String((twoPage.text.match(/class="cat-thumb[ "]/g) || []).length));
 
   const dropOne = multipart({ ...base, name: "بوتاجاز بصورتين", model: "MOD-2", remove_photo: arr(twoRow.photos)[1] },
     { filename: "p3.png", contentType: "image/png", buffer: PNG }, "photos");
@@ -444,7 +437,7 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   r = await req(port, "POST", `/admin/products/${created.id}/toggle`, { ...form({}, cookie) });
   check("toggle 303", r.status === 303);
   check("hidden product 404s on storefront", (await req(port, "GET", "/product/" + created.id)).status === 404);
-  check("hidden product gone from listing", !(await req(port, "GET", "/products")).text.includes("بوتاجاز 5 شعلة - معدل"));
+  check("hidden product gone from the catalog", !(await req(port, "GET", "/catalog?cat=cookers")).text.includes("بوتاجاز 5 شعلة - معدل"));
   await req(port, "POST", `/admin/products/${created.id}/toggle`, form({}, cookie));
   check("toggled back on", (await req(port, "GET", "/product/" + created.id)).status === 200);
 

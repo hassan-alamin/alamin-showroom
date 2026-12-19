@@ -272,6 +272,63 @@ svg{width:18px;height:18px;flex:0 0 auto}
 .cat-foot-links{color:var(--dim);font-size:11.5px;margin-top:8px}
 .cat-foot-links a{color:var(--gold);font-weight:700}
 
+/* ---------- منتج واحد: صفحة المنتج جوه الكتالوج ---------- */
+.cat-prod{display:grid;grid-template-columns:1fr;gap:18px;margin-top:14px}
+.cat-prod-gallery{min-width:0}
+.cat-prod-photo{
+  position:relative;display:flex;align-items:center;justify-content:center;
+  background:var(--card);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;
+}
+a.cat-prod-photo{cursor:zoom-in}
+.cat-prod-photo img{display:block;width:auto;max-width:100%;height:auto;max-height:520px}
+.cat-zoom{
+  position:absolute;inset-inline-end:12px;bottom:12px;
+  background:rgba(11,11,12,.84);border:1px solid rgba(212,175,55,.42);color:var(--gold-2);
+  font-size:11.5px;font-weight:800;padding:5px 12px;border-radius:999px;
+}
+.cat-thumbs{margin-top:10px;display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+.cat-thumbs::-webkit-scrollbar{display:none}
+.cat-thumb{
+  flex:0 0 auto;width:64px;height:64px;padding:0;border-radius:10px;overflow:hidden;
+  background:var(--card);border:1px solid var(--line);cursor:pointer;
+}
+.cat-thumb img{width:100%;height:100%;object-fit:cover}
+.cat-thumb.is-on{border-color:var(--gold)}
+.cat-prod-info{display:flex;flex-direction:column;gap:8px;min-width:0}
+.cat-prod-tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.cat-prod-tag{
+  font-size:11px;font-weight:800;color:var(--gold-2);
+  background:rgba(212,175,55,.1);border:1px solid rgba(212,175,55,.28);
+  padding:3px 10px;border-radius:999px;
+}
+.cat-prod-info h1{font-size:clamp(20px,5vw,26px);line-height:1.4;font-weight:900;color:var(--text)}
+.cat-prod-model{color:var(--gold);font-size:12.5px;font-weight:700}
+.cat-prod-price{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.cat-prod-price b{font-size:clamp(22px,6vw,28px);font-weight:900;color:var(--gold)}
+.cat-prod-price s{font-size:14px;color:var(--dim)}
+.cat-prod-desc{color:var(--muted);font-size:13px;line-height:1.85;white-space:pre-line}
+.cat-specs{width:100%;border-collapse:collapse;margin-top:4px;font-size:12.5px}
+.cat-specs th,.cat-specs td{border-bottom:1px solid var(--line);padding:8px 0;text-align:start;vertical-align:top}
+.cat-specs th{color:var(--gold-2);font-weight:800;width:38%}
+.cat-specs td{color:var(--text)}
+.cat-prod-cta{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.cat-prod-cta .cbtn{flex:1 1 180px}
+#cat-photo-dialog{
+  width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;
+  background:#08080A;color:var(--text);
+}
+#cat-photo-dialog::backdrop{background:rgba(0,0,0,.88)}
+.cat-dialog-in{
+  height:100%;display:grid;grid-template-rows:auto minmax(0,1fr);gap:10px;
+  padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));
+}
+.cat-dialog-in form{justify-self:end}
+.cat-dialog-in img{width:100%;height:100%;min-height:0;object-fit:contain}
+
+@media (min-width:760px){
+  .cat-prod{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+}
+
 /* ---------- print ---------- */
 @media print{
   @page{size:A4;margin:12mm}

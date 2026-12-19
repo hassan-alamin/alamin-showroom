@@ -17,7 +17,6 @@ const ROOT = path.join(__dirname, "..");
 const REQUIRED = [
   "public/css/style.css",
   "public/css/admin.css",
-  "public/js/cart.js",
   "public/img/logo.jpg",
   "public/img/no-image.svg",
   "views/pages.js",
