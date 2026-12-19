@@ -1,6 +1,6 @@
 const config = require("../config");
 const R = require("../lib/render");
-const { esc, money, catById, waLink, condClass, savePct, imgOf, icon, layout, productCard } = R;
+const { esc, money, catById, waLink, condName, condClass, savePct, imgOf, icon, layout, productCard } = R;
 
 const S = config.site;
 const WA_GENERAL = () => waLink("السلام عليكم، عايز أستفسر عن " + S.nameFull);
@@ -55,7 +55,7 @@ function home(products) {
         </div>
         <div class="hero-stats">
           <div class="hero-stat"><b>2</b><span>فرعين في طوسون</span></div>
-          <div class="hero-stat"><b>4</b><span>حالات: جديد لـ كسر زيرو</span></div>
+          <div class="hero-stat"><b>3</b><span>حالات: فرز أول لـ كسر زيرو</span></div>
           <div class="hero-stat"><b>واتساب</b><span>الطلب والتأكيد</span></div>
         </div>
       </div>
@@ -106,7 +106,7 @@ function home(products) {
   <section class="features">
     <div class="container features-in">
       <div class="feature"><span class="feature-ico">${icon("tag")}</span>
-        <div><b>حالة الجهاز واضحة</b><span>كل جهاز مكتوب عليه حالته: جديد، فرز أول، فرز تاني، أو كسر زيرو.</span></div></div>
+        <div><b>حالة الجهاز واضحة</b><span>كل جهاز مكتوب عليه حالته: فرز أول، فرز تاني، أو كسر زيرو.</span></div></div>
       <div class="feature"><span class="feature-ico">${icon("eye")}</span>
         <div><b>تعاين في المعرض</b><span>تقدر تشوف الجهاز بنفسك في أي فرع قبل الحجز.</span></div></div>
       <div class="feature"><span class="feature-ico">${icon("truck")}</span>
@@ -222,7 +222,7 @@ function product(p, related) {
       </div>
       <div class="pdp-info">
         <div class="pdp-meta">
-          <span class="badge ${condClass(p.condition)}">${esc(p.condition)}</span>
+          <span class="badge ${condClass(p.condition)}">${esc(condName(p.condition))}</span>
           <span class="badge">${esc(cat.name)}</span>
           ${p.brand ? `<span class="badge">${esc(p.brand)}</span>` : ""}
         </div>
@@ -237,7 +237,7 @@ function product(p, related) {
         <div class="specs">
           <h3>المواصفات</h3>
           <table>
-            <tr><td>الحالة</td><td>${esc(p.condition)}</td></tr>
+            <tr><td>الحالة</td><td>${esc(condName(p.condition))}</td></tr>
             <tr><td>القسم</td><td>${esc(cat.name)}</td></tr>
             ${p.brand ? `<tr><td>الماركة</td><td>${esc(p.brand)}</td></tr>` : ""}
             ${specs.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}
@@ -257,7 +257,7 @@ function product(p, related) {
           </button>
         </div>
         <div class="pdp-buy" style="margin-top:10px">
-          <a class="btn btn-accent btn-block" href="${waLink(`السلام عليكم، عايز أستفسر عن: ${p.name} — ${money(p.price)} (${p.condition}) من ${S.nameFull}.`)}" target="_blank" rel="noopener">${icon("whatsapp")} اطلبه على واتساب</a>
+          <a class="btn btn-accent btn-block" href="${waLink(`السلام عليكم، عايز أستفسر عن: ${p.name} — ${money(p.price)} (${condName(p.condition)}) من ${S.nameFull}.`)}" target="_blank" rel="noopener">${icon("whatsapp")} اطلبه على واتساب</a>
         </div>
 
         <div class="pdp-trust">
@@ -314,7 +314,7 @@ function about() {
     `<li><b>${esc(b.name)}</b> — ${esc(b.address)}<br>تليفون: <a href="tel:${esc(b.phoneHref)}">${esc(b.phone)}</a></li>`).join("");
   return prose("من نحن", "من نحن", `
     <p><b>${esc(S.nameFull)}</b></p>
-    <p>عندنا فرعين في طوسون بالإسكندرية، وبنبيع أجهزة كهربائية بحالات مختلفة: جديد، فرز أول، فرز تاني، وكسر زيرو.</p>
+    <p>عندنا فرعين في طوسون بالإسكندرية، وبنبيع أجهزة كهربائية بحالات مختلفة: فرز أول، فرز تاني، وكسر زيرو.</p>
     <p>كل جهاز بنكتب عليه حالته وسعره بوضوح، وتقدر تعاينه بنفسك في المعرض قبل ما تحجز. الطلب والتأكيد بيتم على واتساب، والشحن داخل إسكندرية بس.</p>
     <h2>الفروع</h2>
     <ul>${branches}</ul>
@@ -329,7 +329,7 @@ function about() {
 function faq() {
   const items = [
     ["إيه معنى فرز أول وفرز تاني وكسر زيرو؟",
-     "جديد: الجهاز لسه في حالته من المصنع. فرز أول: جهاز سليم تماماً بس اتفتح أو اتجرّب أو عليه أثر بسيط. فرز تاني: فيه ملاحظة شكلية أو خربشة بسيطة، وبيبان في السعر. كسر زيرو: الجهاز جديد بس الكرتونة مفتوحة."],
+     config.conditions.map((c) => `${c}: ${config.conditionNotes[c]}`).join(". ") + "."],
     ["إزاي أطلب؟",
      "اختار المنتج، ضيفه للسلة، وابعت الطلب على واتساب. بنأكدلك السعر والتوفر والتوصيل قبل أي حاجة."],
     ["بتشحنوا خارج إسكندرية؟",
@@ -468,7 +468,7 @@ function adminProducts(products, flash) {
         <img src="${esc(imgOf(p))}" alt="">
         <div class="arow-main">
           <b>${esc(p.name)}</b>
-          <span>${esc(catById(p.category).name)}${p.brand ? " · " + esc(p.brand) : ""} · ${esc(p.condition)}</span>
+          <span>${esc(catById(p.category).name)}${p.brand ? " · " + esc(p.brand) : ""} · ${esc(condName(p.condition))}</span>
         </div>
         <div class="arow-price">${money(p.price)}</div>
         <form method="post" action="/admin/products/${p.id}/toggle" class="inline">

@@ -11,7 +11,7 @@ const config = require("../config");
 const R = require("../lib/render");
 const { arCount } = require("../lib/pdf-text");
 
-const { esc, money, catById, waLink, savePct, imgOf, icon } = R;
+const { esc, money, catById, waLink, condName, savePct, imgOf, icon } = R;
 const S = config.site;
 const PROD_COUNT = { one: "منتج واحد", two: "منتجان", few: "منتجات", many: "منتج" };
 
@@ -27,11 +27,12 @@ const monthLabel = (d = new Date()) => {
   return (m ? m + " " : "") + d.getFullYear();
 };
 
-const conditionNote = {
-  "جديد": "الجهاز لسه في حالته من المصنع، بالكرتونة والضمان.",
-  "فرز أول": "جهاز سليم تماماً، بس اتفتح أو اتجرّب أو عليه أثر بسيط. شغال زي الجديد وسعره أقل.",
-  "فرز تاني": "فيه ملاحظة شكلية أو خربشة بسيطة، وممكن تكون ملاحظة في الشكل بس. وبيبان ده في السعر.",
-  "كسر زيرو": "الجهاز جديد والكرتونة مفتوحة بس، واستعمل مرة أو مرتين على الأكثر."
+/* تعريف كل حالة بييجي من config.conditionNotes — مصدر واحد للكتالوج والـ PDF والأسئلة. */
+const conditionNote = config.conditionNotes;
+
+const condTone = (c) => {
+  const n = R.condName(c);
+  return n === "فرز أول" ? "first" : n === "فرز تاني" ? "second" : "zero";
 };
 
 function layout({ title, description, base, body }) {
@@ -146,7 +147,7 @@ function offersSection() {
 function conditionsSection() {
   const cards = config.conditions.map((c) => `
     <div class="cat-cond">
-      <span class="cond-badge cond-${c === "جديد" ? "new" : c === "فرز أول" ? "first" : c === "فرز تاني" ? "second" : "zero"}">${esc(c)}</span>
+      <span class="cond-badge cond-${condTone(c)}">${esc(c)}</span>
       <p>${esc(conditionNote[c] || "")}</p>
     </div>`).join("");
   return `<section class="cat-section">
@@ -156,7 +157,7 @@ function conditionsSection() {
       <div class="cat-conds">${cards}</div>
       <div class="cat-note">
         <b>ليه الأسعار مختلفة؟</b>
-        <p>نفس الجهاز ممكن يكون جديد أو فرز أول أو فرز تاني، وكل حالة سعرها مختلف. السعر المكتوب هو سعر المعرض، والتأكيد النهائي على واتساب مع التوصيل.</p>
+        <p>نفس الجهاز ممكن يكون فرز أول أو فرز تاني أو كسر زيرو، وكل حالة سعرها مختلف. السعر المكتوب هو سعر المعرض، والتأكيد النهائي على واتساب مع التوصيل.</p>
       </div>
     </div>
   </section>`;
@@ -165,11 +166,11 @@ function conditionsSection() {
 function productCard(p) {
   const cat = catById(p.category);
   const save = savePct(p);
-  const wa = waLink(`السلام عليكم، عايز أستفسر عن: ${p.name} — ${money(p.price)} (${p.condition}) من ${S.nameFull}.`);
+  const wa = waLink(`السلام عليكم، عايز أستفسر عن: ${p.name} — ${money(p.price)} (${condName(p.condition)}) من ${S.nameFull}.`);
   return `<article class="cat-p">
     <a class="cat-p-media" href="/product/${p.id}">
       <img src="${esc(imgOf(p))}" alt="${esc(p.name)}" loading="lazy">
-      <span class="cond-badge cond-${p.condition === "جديد" ? "new" : p.condition === "فرز أول" ? "first" : p.condition === "فرز تاني" ? "second" : "zero"}">${esc(p.condition)}</span>
+      <span class="cond-badge cond-${condTone(p.condition)}">${esc(condName(p.condition))}</span>
     </a>
     <div class="cat-p-body">
       <span class="cat-p-meta">${esc(cat.name)}${p.brand ? " · " + esc(p.brand) : ""}</span>

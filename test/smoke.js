@@ -199,6 +199,72 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   check("hidden product is not in the PDF", pdf2.length > 1000 && pdf2.length !== pdfBuf.length);
   await db.q("UPDATE products SET visible = true WHERE name = $1", ["تكييف سبليت 1.5 حصان بارد"]);
 
+  /* ---------------- device conditions ----------------
+     Hassan's own definitions: three conditions only. جديد is retired, and a row
+     that still carries it must behave as فرز أول. */
+  console.log("\nConditions");
+  check("config: exactly the three conditions, no جديد",
+    JSON.stringify(config.conditions) === JSON.stringify(["فرز أول", "فرز تاني", "كسر زيرو"]),
+    JSON.stringify(config.conditions));
+  check("config: every condition has its definition",
+    config.conditions.every((c) => typeof config.conditionNotes[c] === "string" && config.conditionNotes[c].length > 5),
+    JSON.stringify(config.conditionNotes));
+  check("config: فرز أول = new in the box from the company",
+    config.conditionNotes["فرز أول"] === "جديد بالكرتونة من الشركة، ما اتفتحش قبل كده");
+  check("config: فرز تاني = no box, or a dent or a scratch",
+    config.conditionNotes["فرز تاني"] === "ملهوش كرتونة، أو فيه خبطة أو خربوش");
+  check("config: كسر زيرو = a few months of use",
+    config.conditionNotes["كسر زيرو"] === "استخدام شهور بسيطة");
+
+  const guide = await req(port, "GET", "/catalog");
+  check("catalog guide: no جديد card", !guide.text.includes(">جديد<") && !guide.text.includes("cond-new"));
+  for (const c of config.conditions) {
+    check(`catalog guide: ${c} card shows its definition`, guide.text.includes(config.conditionNotes[c]), c);
+  }
+  check("catalog note: the price note no longer mentions جديد",
+    !guide.text.includes("نفس الجهاز ممكن يكون جديد"));
+
+  /* one product per condition, through the real pages */
+  const COND = [
+    ["منتج فرز أول للاختبار", "فرز أول", "badge-first", "cond-first"],
+    ["منتج فرز تاني للاختبار", "فرز تاني", "badge-second", "cond-second"],
+    ["منتج كسر زيرو للاختبار", "كسر زيرو", "badge-zero", "cond-zero"]
+  ];
+  for (const [name, cond] of COND) {
+    await db.q(
+      `INSERT INTO products (name, category, brand, price, old_price, condition, description, specs, image, visible)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true)`,
+      [name, "fridges", "توشيبا", 10000, 12000, cond, "وصف للاختبار", "الحالة: " + cond, "/img/fridge-14.svg"]);
+  }
+  const list = await req(port, "GET", "/products");
+  const catp = await req(port, "GET", "/catalog");
+  for (const [name, cond, badge, condCls] of COND) {
+    const row = await db.get("SELECT id FROM products WHERE name = $1", [name]);
+    const page = await req(port, "GET", "/product/" + row.id);
+    check(`storefront card badge: ${cond}`, list.text.includes(name) && list.text.includes(`class="badge ${badge}">${cond}<`));
+    check(`product page badge: ${cond}`, page.text.includes(`class="badge ${badge}">${cond}<`));
+    check(`catalog card badge: ${cond}`, catp.text.includes(`class="cond-badge ${condCls}">${cond}<`));
+  }
+  const pdf3 = Buffer.from(await (await fetch(`http://127.0.0.1:${port}/catalog.pdf`)).arrayBuffer());
+  check("catalog.pdf renders with all three conditions",
+    pdf3.slice(0, 4).toString() === "%PDF" && pdf3.length > pdfBuf.length, String(pdf3.length));
+
+  /* a row that still carries the retired condition */
+  await db.q(
+    `INSERT INTO products (name, category, brand, price, old_price, condition, description, specs, image, visible)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true)`,
+    ["منتج حالة قديمة", "fridges", "توشيبا", 9000, 0, "جديد", "وصف", "المواصفات", "/img/fridge-14.svg"]);
+  await db.init(); /* the boot-time migration */
+  const legacy = await db.get("SELECT condition FROM products WHERE name = $1", ["منتج حالة قديمة"]);
+  check("migration: a product stored as جديد becomes فرز أول",
+    legacy && legacy.condition === "فرز أول", legacy && legacy.condition);
+  const legacyPage = await req(port, "GET", "/catalog");
+  check("migration: nothing on the catalog page still reads جديد", !legacyPage.text.includes(">جديد<"));
+
+  await db.q("DELETE FROM products WHERE name LIKE $1", ["%للاختبار"]);
+  await db.q("DELETE FROM products WHERE name = $1", ["منتج حالة قديمة"]);
+  check("condition test rows removed", (await db.all("SELECT id FROM products")).length === 3);
+
   /* ---------------- admin auth ---------------- */
   console.log("\nAdmin auth");
   r = await req(port, "GET", "/admin");

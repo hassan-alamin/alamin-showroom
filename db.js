@@ -31,6 +31,15 @@ function createDb(exec) {
   async function init() {
     await q(SCHEMA);
 
+    /* ---------- ترحيل الحالات ----------
+       «جديد» بقت «فرز أول» (تعريف حسن: جديد بالكرتونة من الشركة ما اتفتحش قبل كده).
+       أي منتج قديم لسه شايل الحالة القديمة بيتنقل مرة واحدة، والكود بيعرضها
+       «فرز أول» كمان لو حصل وظهرت تاني. */
+    const migrated = await q("UPDATE products SET condition = $1 WHERE btrim(condition) = $2", ["فرز أول", "جديد"]);
+    if (migrated && migrated.rowCount) {
+      console.log(`[db] اتنقل ${migrated.rowCount} منتج من «جديد» لـ «فرز أول»`);
+    }
+
     /* ---------- حساب الأدمن: من متغيرات البيئة ----------
        On a serverless host two cold instances can boot at the same moment, so
        the insert is ON CONFLICT: one wins, the other does nothing. The password
