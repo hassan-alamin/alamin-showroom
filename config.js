@@ -84,6 +84,7 @@ module.exports = {
     { id: "ac",      name: "تكييفات",     icon: "ac",     desc: "سبليت بارد وساخن" },
     { id: "cookers", name: "بوتاجازات",   icon: "cooker", desc: "4 و5 شعلة" },
     { id: "heaters", name: "سخانات",      icon: "heater", desc: "كهرباء وغاز" },
+    { id: "tvs",     name: "الشاشات",    icon: "tv",     desc: "LED وسمارت" },
     { id: "small",   name: "أجهزة صغيرة", icon: "micro",  desc: "ميكروويف ومراوح" }
   ],
 
