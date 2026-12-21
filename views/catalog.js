@@ -171,14 +171,24 @@ function conditionsSection() {
   </section>`;
 }
 
+/* شارة حالة التوفر: بتظهر بس لما الجهاز يبقى محجوز أو اتباع، والكارت المتوفر
+   بيفضل زي ما هو بالظبط. */
+function stockBadge(p) {
+  const stock = R.stockOf(p.status);
+  if (stock === "متوفر") return "";
+  return `<span class="stock-badge stock-${R.stockTone(stock)}">${esc(stock)}</span>`;
+}
+
 function productCard(p) {
   const cat = catById(p.category);
   const save = savePct(p);
+  const sold = R.isSold(p);
   const wa = waLink(`السلام عليكم، عايز أستفسر عن: ${p.name} — ${money(p.price)} (${condName(p.condition)}) من ${S.nameFull}.`);
-  return `<article class="cat-p">
+  return `<article class="cat-p${sold ? " is-sold" : ""}">
     <a class="cat-p-media" href="/product/${p.id}">
       <img src="${esc(imgOf(p))}" alt="${esc(p.name)}" loading="lazy">
       <span class="cond-badge cond-${condTone(p.condition)}">${esc(condName(p.condition))}</span>
+      ${stockBadge(p)}
     </a>
     <div class="cat-p-body">
       <span class="cat-p-meta">${esc([cat.name, p.brand, p.model].filter(Boolean).join(" · "))}</span>
@@ -228,9 +238,11 @@ function branchesSection() {
 /* ---------- قسم واحد لوحده: منتجاته بس ---------- */
 function categoryPage(products, catId, { base = "" } = {}) {
   const cat = catId === OTHER_CAT.id ? OTHER_CAT : config.categories.find((c) => c.id === catId);
-  const items = catId === OTHER_CAT.id
+  const inCat = catId === OTHER_CAT.id
     ? products.filter((p) => !CAT_IDS.includes(p.category))
     : products.filter((p) => p.category === catId);
+  /* الجهاز اللي اتباع بينزل آخر القسم — لسه ظاهر، بس بعد المتوفر والمحجوز. */
+  const items = [...inCat].sort((a, b) => (R.isSold(a) ? 1 : 0) - (R.isSold(b) ? 1 : 0));
 
   const chips = [{ id: "", name: "كل الأقسام" }, ...config.categories].map((c) => {
     const on = c.id === catId;
@@ -341,7 +353,12 @@ function product(p, related = [], { base = "" } = {}) {
   const cat = catById(p.category);
   const save = savePct(p);
   const specs = parseSpecs(p.specs);
-  const wa = waLink(`السلام عليكم، عايز أستفسر عن: ${p.name} — ${money(p.price)} (${condName(p.condition)}) من ${S.nameFull}.`);
+  const sold = R.isSold(p);
+  /* الجهاز اللي اتباع زراره مابيبقاش «اطلب»: بيبقى «اسأل على جهاز زي ده»،
+     والرسالة بتقول للمعرض إن الجهاز ده شافه اتباع. المحجوز زي المتوفر بالظبط. */
+  const wa = sold
+    ? waLink(`السلام عليكم، عايز أسأل على جهاز زي: ${p.name}${p.model ? " موديل " + p.model : ""} (${condName(p.condition)}) — شوفت إنه اتباع في ${S.nameFull}.`)
+    : waLink(`السلام عليكم، عايز أستفسر عن: ${p.name} — ${money(p.price)} (${condName(p.condition)}) من ${S.nameFull}.`);
   const back = CAT_IDS.includes(p.category) ? `/catalog?cat=${esc(p.category)}` : "/catalog";
   const backLabel = cat.name ? "رجوع إلى " + cat.name : "رجوع للكتالوج";
 
@@ -362,11 +379,12 @@ function product(p, related = [], { base = "" } = {}) {
   const body = `<section class="cat-section cat-head-sec">
       <div class="cat-wrap">
         <a class="cat-back" href="${back}">${icon("back")} ${esc(backLabel)}</a>
-        <div class="cat-prod">
+        <div class="cat-prod${sold ? " is-sold" : ""}">
           <div class="cat-prod-gallery">${gallery(p)}</div>
           <div class="cat-prod-info">
             <div class="cat-prod-tags">
               <span class="cond-badge cond-${condTone(p.condition)}">${esc(condName(p.condition))}</span>
+              ${stockBadge(p)}
               ${cat.name ? `<span class="cat-prod-tag">${esc(cat.name)}</span>` : ""}
               ${p.brand ? `<span class="cat-prod-tag">${esc(p.brand)}</span>` : ""}
             </div>
@@ -380,7 +398,7 @@ function product(p, related = [], { base = "" } = {}) {
             ${p.description ? `<p class="cat-prod-desc">${esc(p.description)}</p>` : ""}
             ${specRows}
             <div class="cat-prod-cta">
-              <a class="cbtn cbtn-gold" href="${wa}" target="_blank" rel="noopener">${icon("whatsapp")} اطلب على واتساب</a>
+              <a class="cbtn ${sold ? "cbtn-ghost cat-ask-btn" : "cbtn-gold"}" href="${wa}" target="_blank" rel="noopener">${icon("whatsapp")} ${sold ? "اسأل على جهاز زي ده" : "اطلب على واتساب"}</a>
               <a class="cbtn cbtn-ghost" href="/catalog.pdf">${icon("arrow")} نزّل الكتالوج PDF</a>
             </div>
           </div>

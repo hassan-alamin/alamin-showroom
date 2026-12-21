@@ -30,6 +30,13 @@ function photoList(row) {
   return list;
 }
 
+/* حالة التوفر: متوفر / محجوز / اتباع — أي قيمة قديمة أو فاضية بتبقى «متوفر». */
+const STOCK = config.stock;
+const stockOf = (v) => {
+  const s = String(v == null ? "" : v).trim();
+  return STOCK.includes(s) ? s : "متوفر";
+};
+
 function normalizeProduct(row) {
   if (!row) return row;
   return {
@@ -38,6 +45,7 @@ function normalizeProduct(row) {
     old_price: num(row.old_price),
     visible: !!row.visible,
     model: row.model || "",
+    status: stockOf(row.status),
     photos: photoList(row)
   };
 }
@@ -54,6 +62,12 @@ function createDb(exec) {
        «جديد» بقت «فرز أول» (تعريف حسن: جديد بالكرتونة من الشركة ما اتفتحش قبل كده).
        أي منتج قديم لسه شايل الحالة القديمة بيتنقل مرة واحدة، والكود بيعرضها
        «فرز أول» كمان لو حصل وظهرت تاني. */
+    /* أي صف مالوش حالة توفر معروفة (صفوف أقدم من العمود) بيبقى «متوفر» */
+    await q(
+      "UPDATE products SET status = $1 WHERE status IS NULL OR btrim(status) = '' OR status <> ALL($2::text[])",
+      ["متوفر", STOCK]
+    );
+
     const migrated = await q("UPDATE products SET condition = $1 WHERE btrim(condition) = $2", ["فرز أول", "جديد"]);
     if (migrated && migrated.rowCount) {
       console.log(`[db] اتنقل ${migrated.rowCount} منتج من «جديد» لـ «فرز أول»`);

@@ -88,10 +88,13 @@ function createApp({ db, storage }) {
     if (max !== "" && Number.isFinite(Number(max))) add(Number(max), (i) => `price <= $${i}`);
 
     /* الترتيب اللي المعرض بيختاره (sort_order)، وبعده الأحدث. كتالوج حسن
-       بيرجع بترتيب المصدر جوه كل قسم. */
-    let order = "ORDER BY sort_order ASC, id ASC";
-    if (sort === "asc") order = "ORDER BY price ASC";
-    else if (sort === "desc") order = "ORDER BY price DESC";
+       بيرجع بترتيب المصدر جوه كل قسم.
+       الجهاز اللي حالته «اتباع» بينزل آخر القسم — لسه ظاهر، بس بعد المتوفر
+       والمحجوز، فمش بياخد مكان في أول الصف. */
+    const soldLast = "(status = 'اتباع') ASC";
+    let order = `ORDER BY ${soldLast}, sort_order ASC, id ASC`;
+    if (sort === "asc") order = `ORDER BY ${soldLast}, price ASC`;
+    else if (sort === "desc") order = `ORDER BY ${soldLast}, price DESC`;
 
     let sql = `SELECT * FROM products WHERE ${where.join(" AND ")} ${order}`;
     if (limit) sql += ` LIMIT ${Number(limit)}`;
@@ -127,7 +130,7 @@ function createApp({ db, storage }) {
     const p = await getProduct(idOf(req.params.id));
     if (!p || !p.visible) return res.status(404).send(catalogPage.notFound());
     const related = (await db.all(
-      "SELECT * FROM products WHERE visible = true AND category = $1 AND id <> $2 ORDER BY created_at DESC LIMIT 4",
+      "SELECT * FROM products WHERE visible = true AND category = $1 AND id <> $2 ORDER BY (status = 'اتباع') ASC, created_at DESC LIMIT 4",
       [p.category, p.id]
     )).map(normalizeProduct);
     res.send(catalogPage.product(p, related, { base: `${req.protocol}://${req.get("host")}` }));
@@ -275,6 +278,9 @@ function createApp({ db, storage }) {
     const oldPriceRaw = String(req.body.old_price || "").trim();
     const oldPrice = oldPriceRaw === "" ? null : Number(oldPriceRaw);
     const condition = String(req.body.condition || "");
+    /* حالة التوفر: الفورم بيبعتها، ولو مش موجودة (فورم قديم) بتفضل زي ما هي */
+    const statusRaw = String(req.body.status == null ? "" : req.body.status).trim();
+    const status = statusRaw === "" ? "" : statusRaw;
     const description = String(req.body.description || "").trim().slice(0, 1200);
     const specs = String(req.body.specs || "").trim().slice(0, 1200);
     const model = String(req.body.model || "").trim().slice(0, 60);
@@ -284,8 +290,9 @@ function createApp({ db, storage }) {
     if (!Number.isFinite(price) || price <= 0) errors.push("السعر لازم يكون رقم أكبر من صفر.");
     if (oldPrice !== null && (!Number.isFinite(oldPrice) || oldPrice < 0)) errors.push("السعر قبل الخصم غلط.");
     if (!config.conditions.includes(condition)) errors.push("اختار حالة المنتج.");
+    if (status && !config.stock.includes(status)) errors.push("اختار حالة توفر صحيحة.");
 
-    return { errors, data: { name, category, brand, price, old_price: oldPrice, condition, description, specs, model } };
+    return { errors, data: { name, category, brand, price, old_price: oldPrice, condition, status, description, specs, model } };
   }
 
   app.post("/admin/products", requireAdmin, ah(async (req, res) => {
@@ -315,10 +322,11 @@ function createApp({ db, storage }) {
     for (const file of files) photos.push(await storage.save(file));
 
     await db.get(
-      `INSERT INTO products (name, category, brand, price, old_price, condition, description, specs, model, image, photos, visible, sort_order)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,
+      `INSERT INTO products (name, category, brand, price, old_price, condition, status, description, specs, model, image, photos, visible, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,
          (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM products)) RETURNING id`,
       [data.name, data.category, data.brand, data.price, data.old_price, data.condition,
+       data.status || "متوفر",
        data.description, data.specs, data.model, photos[0] || "", JSON.stringify(photos), !!req.body.visible]
     );
     setFlash(req, "تمت إضافة المنتج");
@@ -360,11 +368,26 @@ function createApp({ db, storage }) {
 
     await db.q(
       `UPDATE products SET name=$1, category=$2, brand=$3, price=$4, old_price=$5, condition=$6,
-         description=$7, specs=$8, model=$9, image=$10, photos=$11::jsonb, visible=$12, updated_at=now() WHERE id=$13`,
+         status=$7, description=$8, specs=$9, model=$10, image=$11, photos=$12::jsonb, visible=$13, updated_at=now() WHERE id=$14`,
       [data.name, data.category, data.brand, data.price, data.old_price, data.condition,
+       data.status || current.status || "متوفر",
        data.description, data.specs, data.model, photos[0] || "", JSON.stringify(photos), !!req.body.visible, id]
     );
     setFlash(req, "تم حفظ التعديلات");
+    seeOther(res, "/admin");
+  }));
+
+  /* دوسة واحدة على «متوفر / محجوز / اتباع» في صف المنتج بتغيّر حالته على طول:
+     الكارت وصفحة المنتج والـ PDF بيقروا نفس العمود، فالتغيير بيظهر فوراً. */
+  app.post("/admin/products/:id/status", requireAdmin, ah(async (req, res) => {
+    const id = idOf(req.params.id);
+    const status = String(req.body.status || "").trim();
+    if (!id || !config.stock.includes(status)) {
+      setFlash(req, "حالة التوفر اللي وصلت مش معروفة.");
+      return seeOther(res, "/admin");
+    }
+    const p = await db.get("UPDATE products SET status = $2, updated_at = now() WHERE id = $1 RETURNING name", [id, status]);
+    setFlash(req, p ? `«${p.name}» بقت «${status}»` : "المنتج مش موجود.");
     seeOther(res, "/admin");
   }));
 

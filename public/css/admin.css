@@ -46,6 +46,18 @@
 .arow-main span{font-size:11px;color:#63726d}
 .arow-price{font-size:13px;font-weight:900;color:#111111;white-space:nowrap}
 .arow-actions{display:flex;gap:4px;justify-self:end}
+/* حالة التوفر في صف المنتج: تلات أزرار، دوسة واحدة بتغيّرها */
+.stock-set{display:flex;gap:4px;margin-top:7px;flex-wrap:wrap}
+.stock-btn{
+  border-radius:999px;padding:3px 10px;font-size:10.5px;font-weight:800;cursor:pointer;
+  background:#f4f3ef;border:1px solid #e0ded4;color:#5b6b66;line-height:1.5;
+  transition:.15s ease;
+}
+.stock-btn:hover{border-color:#b9b2a6;color:#111111}
+.stock-btn.stock-available.is-on{background:#e8f5ee;border-color:#bfe3cf;color:#186a4a}
+.stock-btn.stock-reserved.is-on{background:#fdf3d7;border-color:#e8cf8a;color:#7a5416}
+.stock-btn.stock-sold.is-on{background:#fdecea;border-color:#f5c2bd;color:#a4342a}
+.stock-btn.is-on{box-shadow:inset 0 0 0 1px rgba(0,0,0,.06);font-weight:900}
 .pill{border-radius:999px;padding:4px 10px;font-size:11px;font-weight:800;border:1px solid transparent}
 .pill-on{background:#e8f5ee;color:#186a4a;border-color:#bfe3cf}
 .pill-off{background:#f0efea;color:#7a7f7b;border-color:#e0ded4}

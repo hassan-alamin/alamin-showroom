@@ -86,6 +86,17 @@ function adminLogin({ error, username }) {
 <body class="admin-body login-body">${body}</body></html>`;
 }
 
+/* دوسة واحدة على حالة التوفر في صف المنتج: تلات أزرار، الحالة الحالية معلّمة
+   عليهم. كل زرار بيبعت حالته لوحده، فالتغيير بياخد ثانية. */
+function stockControl(p) {
+  const stock = R.stockOf(p.status);
+  const buttons = config.stock.map((s) => {
+    const on = s === stock;
+    return `<button type="submit" name="status" value="${esc(s)}" class="stock-btn stock-${R.stockTone(s)}${on ? " is-on" : ""}"${on ? ' aria-current="true"' : ""} title="خلّي الجهاز ${esc(s)}">${esc(s)}</button>`;
+  }).join("");
+  return `<form method="post" action="/admin/products/${p.id}/status" class="stock-set" aria-label="حالة توفر ${esc(p.name)}">${buttons}</form>`;
+}
+
 function adminProducts(products, flash) {
   const rows = products.length
     ? products.map((p) => `<div class="arow">
@@ -93,6 +104,7 @@ function adminProducts(products, flash) {
         <div class="arow-main">
           <b>${esc(p.name)}</b>
           <span>${esc(catById(p.category).name)}${p.brand ? " · " + esc(p.brand) : ""} · ${esc(condName(p.condition))}</span>
+          ${stockControl(p)}
         </div>
         <div class="arow-price">${money(p.price)}</div>
         <form method="post" action="/admin/products/${p.id}/toggle" class="inline">
@@ -136,6 +148,9 @@ function adminForm({ product, error, isNew, flash }) {
     `<option value="${c.id}"${p.category === c.id ? " selected" : ""}>${esc(c.name)}</option>`).join("");
   const conds = config.conditions.map((c) =>
     `<option value="${esc(c)}"${p.condition === c ? " selected" : ""}>${esc(c)}</option>`).join("");
+  const stock = R.stockOf(p.status);
+  const stocks = config.stock.map((s) =>
+    `<option value="${esc(s)}"${stock === s ? " selected" : ""}>${esc(s)}</option>`).join("");
 
   const body = `
     <div class="admin-head">
@@ -167,9 +182,12 @@ function adminForm({ product, error, isNew, flash }) {
           <div class="grid-2">
             <div class="field"><label for="condition">الحالة *</label>
               <select id="condition" name="condition" required>${conds}</select></div>
-            <div class="field"><label for="model">الموديل</label>
-              <input id="model" name="model" value="${esc(p.model || "")}" maxlength="60" placeholder="مثال: SJ-58C"></div>
+            <div class="field"><label for="status">التوفر *</label>
+              <select id="status" name="status" required>${stocks}</select>
+              <p class="hint">محجوز: بيظهر عليه شارة «محجوز». اتباع: بيبقى باهت وبينزل آخر القسم.</p></div>
           </div>
+          <div class="field"><label for="model">الموديل</label>
+            <input id="model" name="model" value="${esc(p.model || "")}" maxlength="60" placeholder="مثال: SJ-58C"></div>
           <div class="field"><label for="description">الوصف</label>
             <textarea id="description" name="description" maxlength="1200" placeholder="تفاصيل الجهاز وحالته…">${esc(p.description || "")}</textarea></div>
           <div class="field"><label for="specs">المواصفات</label>

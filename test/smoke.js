@@ -355,6 +355,105 @@ const listen = (app) => new Promise((r) => { const s = app.listen(0, () => r(s))
   check("admin product form takes several photos", adminNew.text.includes('name="photos"') && adminNew.text.includes("multiple"), "no multi upload");
   check("admin product form has a model field", adminNew.text.includes('name="model"'), "no model field");
 
+  /* ---------------- stock status: متوفر / محجوز / اتباع ----------------
+     Hassan: «this one is booked» / «this one sold» and the catalog shows it.
+     A reserved unit wears a «محجوز» badge, a sold one is dimmed with «اتباع» and
+     sorts to the end of its category, and its WhatsApp button asks for a similar
+     unit instead of ordering. The admin flips it in one click. */
+  console.log("\nStock status");
+  check("config: three stock states", JSON.stringify(config.stock) === JSON.stringify(["متوفر", "محجوز", "اتباع"]),
+    JSON.stringify(config.stock));
+  check("every product starts as متوفر",
+    (await db.all("SELECT status FROM products")).every((r) => r.status === "متوفر"));
+
+  const STOCK_ROWS = [
+    ["تلاجة اتباعت", "اتباع", 1, 8000],
+    ["تلاجة متوفرة", "متوفر", 2, 9000],
+    ["تلاجة محجوزة", "محجوز", 3, 9500]
+  ];
+  for (const [name, status, order, price] of STOCK_ROWS) {
+    await db.q(
+      `INSERT INTO products (name, category, brand, price, old_price, condition, status, description, specs, image, visible, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,true,$11)`,
+      [name, "fridges", "توشيبا", price, 0, "فرز أول", status, "وصف", "المواصفات", "/img/fridge-14.svg", order]);
+  }
+  const idOfName = async (name) => (await db.get("SELECT id FROM products WHERE name = $1", [name])).id;
+  const soldId = await idOfName("تلاجة اتباعت");
+  const reservedId = await idOfName("تلاجة محجوزة");
+  const availId = await idOfName("تلاجة متوفرة");
+
+  const fcat = (await req(port, "GET", "/catalog?cat=fridges")).text;
+  check("catalog card: a reserved unit wears محجوز",
+    /class="stock-badge stock-reserved">محجوز</.test(fcat));
+  check("catalog card: a sold unit wears اتباع",
+    /class="stock-badge stock-sold">اتباع</.test(fcat));
+  check("catalog card: the sold unit is dimmed", fcat.includes("cat-p is-sold"));
+  check("catalog card: an available unit wears no stock badge",
+    !fcat.includes("stock-badge stock-available") && !/stock-badge[^>]*>متوفر</.test(fcat));
+  check("catalog: the sold unit sorts to the end of its category",
+    fcat.indexOf("تلاجة متوفرة") < fcat.indexOf("تلاجة محجوزة") &&
+    fcat.indexOf("تلاجة محجوزة") < fcat.indexOf("تلاجة اتباعت"),
+    [fcat.indexOf("تلاجة متوفرة"), fcat.indexOf("تلاجة محجوزة"), fcat.indexOf("تلاجة اتباعت")].join(","));
+
+  /* the product's own block only: the related-product cards below it carry their
+     own badges and buttons, so a whole-page match would read those instead. */
+  const ownBlock = (html) => html.slice(html.indexOf('class="cat-prod-tags"'), html.indexOf("cat-prod-cta") + 1600);
+  const soldPage = (await req(port, "GET", "/product/" + soldId)).text;
+  const soldOwn = ownBlock(soldPage);
+  check("product page: the sold badge", /class="stock-badge stock-sold">اتباع</.test(soldOwn));
+  check("product page: the sold CTA asks for a similar unit",
+    soldOwn.includes("اسأل على جهاز زي ده") && soldOwn.includes("cat-ask-btn") && !soldOwn.includes("اطلب على واتساب"));
+  check("product page: the sold CTA still opens WhatsApp", soldOwn.includes("wa.me/201009332271"));
+  const reservedPage = (await req(port, "GET", "/product/" + reservedId)).text;
+  const reservedOwn = ownBlock(reservedPage);
+  check("product page: the reserved badge", /class="stock-badge stock-reserved">محجوز</.test(reservedOwn));
+  check("product page: a reserved unit keeps the normal order button",
+    reservedOwn.includes("اطلب على واتساب") && !reservedOwn.includes("cat-ask-btn"));
+  const availPage = (await req(port, "GET", "/product/" + availId)).text;
+  const availOwn = ownBlock(availPage);
+  check("product page: an available unit has no stock badge", !availOwn.includes("stock-badge"));
+  check("product page: an available unit keeps the normal order button",
+    availOwn.includes("اطلب على واتساب") && !availOwn.includes("cat-ask-btn"));
+
+  const dashStock = (await req(port, "GET", "/admin", { cookie })).text;
+  check("admin: every row carries the three stock buttons",
+    (dashStock.match(/class="stock-set"/g) || []).length >= 3 &&
+    dashStock.includes('name="status" value="محجوز"') && dashStock.includes('name="status" value="اتباع"'));
+  check("admin: the current state is marked",
+    /class="stock-btn stock-sold is-on"/.test(dashStock) && /class="stock-btn stock-reserved is-on"/.test(dashStock));
+  const editForm = (await req(port, "GET", "/admin/products/" + soldId + "/edit", { cookie })).text;
+  check("admin: the edit form has the status select",
+    editForm.includes('id="status" name="status"') && editForm.includes('<option value="اتباع" selected>'));
+
+  r = await req(port, "POST", `/admin/products/${soldId}/status`, form({ status: "محجوز" }, cookie));
+  check("admin: one click changes the status", r.status === 303 && r.location === "/admin", `${r.status} ${r.location}`);
+  check("admin: the row now says محجوز",
+    (await db.get("SELECT status FROM products WHERE id = $1", [soldId])).status === "محجوز");
+  const afterFlip = (await req(port, "GET", "/product/" + soldId)).text;
+  check("live page follows the flip: no more اتباع, back to the order button",
+    !afterFlip.includes("stock-sold") && afterFlip.includes("اطلب على واتساب"));
+  r = await req(port, "POST", `/admin/products/${soldId}/status`, form({ status: "اتباع" }, cookie));
+  check("admin: it flips back", (await db.get("SELECT status FROM products WHERE id = $1", [soldId])).status === "اتباع");
+
+  r = await req(port, "POST", `/admin/products/${soldId}/status`, form({ status: "معايا" }, cookie));
+  check("admin: an unknown status is refused, the row keeps its state",
+    r.status === 303 && (await db.get("SELECT status FROM products WHERE id = $1", [soldId])).status === "اتباع");
+
+  const keepSold = multipart({ name: "تلاجة اتباعت", category: "fridges", price: "8000", condition: "فرز أول", status: "محجوز" });
+  r = await req(port, "POST", "/admin/products/" + soldId, { body: keepSold.body, headers: { "content-type": keepSold.contentType }, cookie });
+  check("admin: the edit form saves the status",
+    r.status === 303 && (await db.get("SELECT status FROM products WHERE id = $1", [soldId])).status === "محجوز", String(r.status));
+
+  await db.q("UPDATE products SET status = $1 WHERE id = $2", ["", reservedId]);
+  await db.init();
+  check("migration: an empty status becomes متوفر",
+    (await db.get("SELECT status FROM products WHERE id = $1", [reservedId])).status === "متوفر");
+
+  const stockPdf = Buffer.from(await (await fetch(`http://127.0.0.1:${port}/catalog.pdf`)).arrayBuffer());
+  check("catalog.pdf still builds with stock states", stockPdf.slice(0, 4).toString() === "%PDF" && stockPdf.length > 20000, String(stockPdf.length));
+
+  await db.q("DELETE FROM products WHERE name LIKE $1", ["تلاجة %"]);
+
   /* ---------------- admin CRUD ---------------- */
   console.log("\nAdmin CRUD");
   const base = { name: "بوتاجاز 5 شعلة", category: "cookers", brand: "يونيفرسال", price: "13500",
