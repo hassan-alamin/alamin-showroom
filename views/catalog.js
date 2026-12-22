@@ -15,7 +15,7 @@
 const config = require("../config");
 const R = require("../lib/render");
 
-const { esc, money, catById, waLink, condName, savePct, imgOf, photosOf, icon } = R;
+const { esc, money, catById, waLink, condName, savePct, priceText, imgOf, photosOf, icon } = R;
 const S = config.site;
 
 const CAT_IDS = config.categories.map((c) => c.id);
@@ -183,7 +183,7 @@ function productCard(p) {
   const cat = catById(p.category);
   const save = savePct(p);
   const sold = R.isSold(p);
-  const wa = waLink(`السلام عليكم، عايز أستفسر عن: ${p.name} — ${money(p.price)} (${condName(p.condition)}) من ${S.nameFull}.`);
+  const wa = waLink(`السلام عليكم، عايز أستفسر عن: ${p.name}${Number(p.price) > 0 ? " — " + money(p.price) : ""} (${condName(p.condition)}) من ${S.nameFull}.`);
   return `<article class="cat-p${sold ? " is-sold" : ""}">
     <a class="cat-p-media" href="/product/${p.id}">
       <img src="${esc(imgOf(p))}" alt="${esc(p.name)}" loading="lazy">
@@ -194,7 +194,7 @@ function productCard(p) {
       <span class="cat-p-meta">${esc([cat.name, p.brand, p.model].filter(Boolean).join(" · "))}</span>
       <a class="cat-p-name" href="/product/${p.id}">${esc(p.name)}</a>
       <div class="cat-p-price">
-        <b>${money(p.price)}</b>
+        <b>${priceText(p)}</b>
         ${p.old_price && p.old_price > p.price ? `<s>${money(p.old_price)}</s>` : ""}
         ${save ? `<span class="cat-save">وفّر ${save}%</span>` : ""}
       </div>
@@ -358,7 +358,7 @@ function product(p, related = [], { base = "" } = {}) {
      والرسالة بتقول للمعرض إن الجهاز ده شافه اتباع. المحجوز زي المتوفر بالظبط. */
   const wa = sold
     ? waLink(`السلام عليكم، عايز أسأل على جهاز زي: ${p.name}${p.model ? " موديل " + p.model : ""} (${condName(p.condition)}) — شوفت إنه اتباع في ${S.nameFull}.`)
-    : waLink(`السلام عليكم، عايز أستفسر عن: ${p.name} — ${money(p.price)} (${condName(p.condition)}) من ${S.nameFull}.`);
+    : waLink(`السلام عليكم، عايز أستفسر عن: ${p.name}${Number(p.price) > 0 ? " — " + money(p.price) : ""} (${condName(p.condition)}) من ${S.nameFull}.`);
   const back = CAT_IDS.includes(p.category) ? `/catalog?cat=${esc(p.category)}` : "/catalog";
   const backLabel = cat.name ? "رجوع إلى " + cat.name : "رجوع للكتالوج";
 
@@ -391,7 +391,7 @@ function product(p, related = [], { base = "" } = {}) {
             <h1>${esc(p.name)}</h1>
             ${p.model ? `<p class="cat-prod-model">موديل ${esc(p.model)}</p>` : ""}
             <div class="cat-prod-price">
-              <b>${money(p.price)}</b>
+              <b>${priceText(p)}</b>
               ${p.old_price && p.old_price > p.price ? `<s>${money(p.old_price)}</s>` : ""}
               ${save ? `<span class="cat-save">وفّر ${save}%</span>` : ""}
             </div>
@@ -411,7 +411,7 @@ function product(p, related = [], { base = "" } = {}) {
 
   return layout({
     title: `${p.name} — ${S.name}`,
-    description: `${p.name}${p.model ? " موديل " + p.model : ""} في ${S.nameFull} — ${condName(p.condition)} بسعر ${money(p.price)}. للطلب والاستفسار واتساب ${S.whatsappDisplay}.`,
+    description: `${p.name}${p.model ? " موديل " + p.model : ""} في ${S.nameFull} — ${condName(p.condition)}${Number(p.price) > 0 ? " بسعر " + money(p.price) : "، والسعر على واتساب"}. للطلب والاستفسار واتساب ${S.whatsappDisplay}.`,
     base,
     body
   });
