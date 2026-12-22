@@ -274,7 +274,9 @@ function createApp({ db, storage }) {
     const name = String(req.body.name || "").trim();
     const category = String(req.body.category || "");
     const brand = String(req.body.brand || "").trim().slice(0, 60);
-    const price = Number(req.body.price);
+    /* السعر اختياري: فاضي = «اسأل على السعر» على الكارت */
+    const priceRaw = String(req.body.price == null ? "" : req.body.price).trim();
+    const price = priceRaw === "" ? 0 : Number(priceRaw);
     const oldPriceRaw = String(req.body.old_price || "").trim();
     const oldPrice = oldPriceRaw === "" ? null : Number(oldPriceRaw);
     const condition = String(req.body.condition || "");
@@ -287,7 +289,7 @@ function createApp({ db, storage }) {
 
     if (name.length < 2) errors.push("اسم المنتج مطلوب.");
     if (!CAT_IDS.includes(category)) errors.push("اختار قسم صحيح.");
-    if (!Number.isFinite(price) || price <= 0) errors.push("السعر لازم يكون رقم أكبر من صفر.");
+    if (!Number.isFinite(price) || price < 0) errors.push("السعر لازم يكون رقم صفر أو أكبر، أو سيب المكان فاضي.");
     if (oldPrice !== null && (!Number.isFinite(oldPrice) || oldPrice < 0)) errors.push("السعر قبل الخصم غلط.");
     if (!config.conditions.includes(condition)) errors.push("اختار حالة المنتج.");
     if (status && !config.stock.includes(status)) errors.push("اختار حالة توفر صحيحة.");
