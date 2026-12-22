@@ -8,7 +8,7 @@
 const config = require("../config");
 const R = require("../lib/render");
 
-const { esc, money, catById, condName, imgOf, icon } = R;
+const { esc, money, catById, condName, priceText, imgOf, icon } = R;
 
 const S = config.site;
 
@@ -106,7 +106,7 @@ function adminProducts(products, flash) {
           <span>${esc(catById(p.category).name)}${p.brand ? " · " + esc(p.brand) : ""} · ${esc(condName(p.condition))}</span>
           ${stockControl(p)}
         </div>
-        <div class="arow-price">${money(p.price)}</div>
+        <div class="arow-price">${priceText(p)}</div>
         <form method="post" action="/admin/products/${p.id}/toggle" class="inline">
           <button class="pill ${p.visible ? "pill-on" : "pill-off"}" type="submit">${p.visible ? "ظاهر" : "مخفي"}</button>
         </form>
@@ -174,8 +174,9 @@ function adminForm({ product, error, isNew, flash }) {
               <input id="brand" name="brand" value="${esc(p.brand || "")}" maxlength="60" placeholder="توشيبا، إل جي…"></div>
           </div>
           <div class="grid-2">
-            <div class="field"><label for="price">السعر (ج.م) *</label>
-              <input id="price" name="price" type="number" min="0" step="1" value="${esc(p.price)}" required inputmode="numeric"></div>
+            <div class="field"><label for="price">السعر (ج.م)</label>
+              <input id="price" name="price" type="number" min="0" step="1" value="${esc(p.price)}" inputmode="numeric" placeholder="اختياري">
+              <p class="hint">سيبه فاضي لو السعر على واتساب: الكارت هيكتب «اسأل على السعر».</p></div>
             <div class="field"><label for="old_price">السعر قبل الخصم</label>
               <input id="old_price" name="old_price" type="number" min="0" step="1" value="${esc(p.old_price || "")}" inputmode="numeric" placeholder="اختياري"></div>
           </div>
